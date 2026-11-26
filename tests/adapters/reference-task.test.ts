@@ -262,6 +262,7 @@ describe('FR-6: the same reference task completes on every adapter with usage an
       CONDUCTOR_RUN_ID: ctx.runId,
       CONDUCTOR_ISSUE_ID: 'iss_test',
       CONDUCTOR_MCP_URL: gateway.url,
+      CONDUCTOR_AGENT_API_URL: `${ctx.apiBaseUrl.replace(/\/+$/, '')}/api/v1/agent`,
     });
   });
 

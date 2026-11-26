@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { API_PREFIX } from '../../api/types.js';
 import type { AdapterCapabilities, AgentAdapter, Health, RunContext, RunEvent, RunResult } from '../../contracts/adapter.js';
 import { AdapterError } from '../shared/errors.js';
 import { parseRunEvent } from '../shared/events.js';
@@ -56,6 +57,8 @@ function childEnv(ctx: RunContext, cfg: Config): Record<string, string> {
   return minimalEnv({
     ...extra,
     CONDUCTOR_API_URL: ctx.apiBaseUrl,
+    // The run-token agent API (GET me, GET tools, POST tools/<server>__<tool>), so a script needs no path knowledge.
+    CONDUCTOR_AGENT_API_URL: `${ctx.apiBaseUrl.replace(/\/+$/, '')}${API_PREFIX}/agent`,
     CONDUCTOR_RUN_TOKEN: ctx.runToken,
     CONDUCTOR_RUN_ID: ctx.runId,
     CONDUCTOR_ISSUE_ID: ctx.issueId ?? '',
