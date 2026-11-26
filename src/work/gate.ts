@@ -69,3 +69,29 @@ export function runGate(
   }
   return { green: false, results, verdict, attempt, escalated };
 }
+
+/** Of an agent's last closed issues of one kind, how many came back (rework or a rejected review). */
+export const TRACK_RECORD_WINDOW = 10;
+const TRACK_RECORD_MIN = 3;
+const TRACK_RECORD_MAX_RETURN_RATE = 0.4;
+
+/**
+ * Evidence after the deterministic checks, in the article's order: the trajectory of this unit
+ * (how many red gates it took) and then this node's history (how often its work of this kind
+ * came back). The agent's own confidence is never an input. Returns why the work should be
+ * reviewed before it counts as done, or null when it may close.
+ */
+export function needsSecondLook(k: Kernel, work: WorkService, issue: Issue, agentId: string): string | null {
+  const reds = k.audit.query({ orgId: issue.orgId, issueId: issue.id, action: GATE_FAILED, limit: 100 }).length;
+  if (reds >= 2) return `it needed ${reds} corrections to pass its checks`;
+  if (!issue.taskType) return null;
+  const past = work.listIssues(issue.orgId, { assigneeAgentId: agentId, status: ['done'], limit: 200 })
+    .filter((i) => i.id !== issue.id && i.taskType === issue.taskType)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, TRACK_RECORD_WINDOW);
+  if (past.length < TRACK_RECORD_MIN) return null;
+  const returned = past.filter((i) => i.reworkCount > 0 || i.reviewOutcome === 'rejected').length;
+  return returned / past.length >= TRACK_RECORD_MAX_RETURN_RATE
+    ? `${returned} of your last ${past.length} "${issue.taskType}" issues came back for rework`
+    : null;
+}

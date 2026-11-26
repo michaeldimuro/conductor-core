@@ -11,7 +11,7 @@ import {
   actorOf, commentView, issueBrief, issueFull, rawResult, resolveAgent, resolveIssue, sanitizeArtifacts,
   type Handlers,
 } from './support.js';
-import { runGate } from '../gate.js';
+import { needsSecondLook, runGate } from '../gate.js';
 import { textResult } from '../../contracts/tools.js';
 
 type IssueTools =
@@ -169,6 +169,15 @@ export const issueHandlers: Handlers<IssueTools> = {
             : `${gate.verdict}\n\nThe issue stays in progress. Fix exactly what the checks name (attach the file, update the tracker, give evidence) and call report_progress again.`,
           { isError: true },
         ));
+      }
+      // Green checks, then the unit's trajectory and the node's track record: a shaky one gets a reviewer.
+      const why = status === 'done' && !issue.reviewerAgentId ? needsSecondLook(env.kernel, env.work, issue, ctx.agentId) : null;
+      const reviewer = why ? env.org.managerOf(ctx.orgId, ctx.agentId) : null;
+      if (why && reviewer) {
+        env.work.updateIssue(ctx.orgId, issue.id, { reviewerAgentId: reviewer.id }, SYSTEM);
+        issue.reviewerAgentId = reviewer.id;
+        status = 'in_review';
+        note = `The checks are green, but ${why}, so ${reviewer.name} reviews it before it counts as done.`;
       }
     }
 

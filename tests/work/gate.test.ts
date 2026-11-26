@@ -107,4 +107,27 @@ describe('acceptance gate, capped rework and learning edge', () => {
     expect(out.constraint).toEqual({ saved: 'mem_1', scope: 'dept' });
     expect(memory.write).toHaveBeenCalledWith(f.org.id, expect.objectContaining({ kind: 'lesson', scope: 'dept', scopeId: f.lead.deptId, taskType: 'pricing' }), expect.anything());
   });
+
+  it('after green checks the gate reads the unit\'s trajectory, then the agent\'s track record, never its confidence', async () => {
+    const mk = (title: string, extra: Record<string, unknown> = {}) =>
+      work.createIssue(f.org.id, { title, assigneeAgentId: f.dev.id, status: 'in_progress', taskType: 'listing-research', ...extra } as never, OWNER);
+    // A clean record: green checks close the work directly.
+    const clean = mk('Clean one');
+    expect(payloadOf(await report(f.dev, clean, { status: 'done', summary: 'All done, I am very confident.' }))).toMatchObject({ status: 'done' });
+
+    // Trajectory: two red gates before green → a reviewer looks before it counts.
+    const shaky = mk('Shaky one', { checks: [{ kind: 'evidence', label: 'source' }] });
+    for (let i = 0; i < 2; i++) await report(f.dev, shaky, { status: 'done', summary: 'done' });
+    const r = payloadOf(await report(f.dev, shaky, { status: 'done', summary: 'done', evidence: { 1: 'https://example.com/comps' } }));
+    expect(r).toMatchObject({ status: 'in_review', note: expect.stringContaining('needed 2 corrections') });
+    expect(work.getIssue(f.org.id, shaky.id).reviewerAgentId).toBe(f.lead.id);
+
+    // Track record: most past work of this kind came back → reviewed, whatever the report says.
+    for (let i = 0; i < 3; i++) {
+      const past = mk(`Past ${i}`);
+      k.sqlite.prepare("update issues set status = 'done', rework_count = 1 where id = ?").run(past.id);
+    }
+    const next = mk('Next one');
+    expect(payloadOf(await report(f.dev, next, { status: 'done', summary: 'Certainly correct.' }))).toMatchObject({ status: 'in_review', note: expect.stringMatching(/came back for rework/) });
+  });
 });
