@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestKernel, seedAgent, seedDept, seedOrg, type TestKernel } from '../helpers/kernel.js';
-import { OWNER } from '../../src/contracts/types.js';
+import { OWNER, SYSTEM } from '../../src/contracts/types.js';
 import type { Agent, Organization, Skill } from '../../src/contracts/rows.js';
 import type { EvalRunner } from '../../src/contracts/services.js';
 import { evalCases, skillUsages } from '../../src/db/schema/index.js';
@@ -63,9 +63,10 @@ describe('skills: eval gate without a utility model, eval cases, review outcomes
   it('without a model the gate still fails a skill that is not better, crashes, or answers nothing', async () => {
     const worse = realService(k, fakeRunner('s-worse', { baseline: { steps: 4, costUsd: 0.02 }, withSkill: { steps: 9, costUsd: 0.05 } }));
     const a = await worse.manage(caller(), { action: 'create', name: 's-worse', description: 'd', body: BODY });
-    // Same success, costlier beyond the noise margin: never auto-activated — the owner gets to look.
-    expect(await worse.evaluate(a.id)).toMatchObject({ passed: false, needsReview: true, withSkill: { success: true } });
-    await expect(worse.activate(a.id, agent())).rejects.toMatchObject({ code: 'policy_denied', message: expect.stringContaining('needs human review') });
+    // Same success, costlier beyond the noise margin: a clear loss — it never goes live, not even on the agent's own judgement.
+    expect(await worse.evaluate(a.id)).toMatchObject({ passed: false, withSkill: { success: true } });
+    expect((await worse.evaluate(a.id)).needsReview).toBeUndefined();
+    await expect(worse.activate(a.id, agent(), { selfEvaluated: true })).rejects.toMatchObject({ code: 'policy_denied', message: expect.stringContaining('did not beat the baseline') });
 
     const crashed = realService(k, fakeRunner('s-crash', { baseline: { steps: 4, costUsd: 0.02 }, withSkill: { steps: 1, costUsd: 0.01, outcome: 'failed' } }));
     const b = await crashed.manage(caller(), { action: 'create', name: 's-crash', description: 'd', body: BODY });
@@ -103,16 +104,18 @@ describe('skills: eval gate without a utility model, eval cases, review outcomes
     expect(svc.evalCases(draft.id)).toHaveLength(3);
   });
 
-  it('an undecidable check is "needs human review", not a fail; file outputs are checked when the runner reports them', async () => {
+  it('an undecidable check is inconclusive, not a fail — the agent\'s own evaluation stands; file outputs are checked when the runner reports them', async () => {
     const files = { 'evals/cases.json': JSON.stringify([{ prompt: 'Export it', expect: { files: ['out/balance.csv'] } }]) };
     const blind = realService(k, fakeRunner('stripe-export', WIN));
     const draft = await blind.manage({ orgId: org.id, agentId: ada.id }, { action: 'create', name: 'stripe-export', description: 'd', body: BODY, files });
     const undecided = await blind.evaluate(draft.id);
     expect(undecided).toMatchObject({ passed: false, needsReview: true });
-    expect(undecided.notes).toContain('NEEDS HUMAN REVIEW');
-    await expect(blind.activate(draft.id, agent())).rejects.toMatchObject({ code: 'policy_denied', message: expect.stringContaining('needs human review') });
-    // The owner reviews and force-activates.
-    expect((await blind.activate(draft.id, OWNER, { force: true })).status).toBe('active');
+    expect(undecided.notes).toContain('INCONCLUSIVE');
+    // A plain activation still wants a decided evaluation …
+    await expect(blind.activate(draft.id, agent())).rejects.toMatchObject({ code: 'policy_denied', message: expect.stringContaining('inconclusive') });
+    // … the autonomous path lets the agent's own evaluation stand: no owner involved.
+    expect((await blind.activate(draft.id, SYSTEM, { selfEvaluated: true })).status).toBe('active');
+    expect(k.audit.query({ action: 'skill.changed', entityId: draft.id })[0]?.data).toMatchObject({ reason: 'self_evaluated', status: 'active' });
 
     const other = seedAgent(k, org.id, ada.deptId, 'Bea');
     const seeing = realService(k, runnerWithFiles('csv-export', WIN, { baseline: ['notes.txt'], withSkill: ['./out/balance.csv'] }));

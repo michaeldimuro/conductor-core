@@ -3,11 +3,12 @@ import { basename, extname, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Services } from '../../daemon/container.js';
 import { z } from 'zod';
-import type { Comment, Issue, Organization, Run } from '../../contracts/rows.js';
+import type { ChatMessage, Comment, Issue, Organization, Run } from '../../contracts/rows.js';
 import { forbidden, invalid, notFound } from '../../shared/errors.js';
 import { ISSUE_FILES_DIR } from '../../work/uploads.js';
+import { ID_PREFIX } from '../../shared/ids.js';
 import { orgOf, param, query, resolveIssue, supported } from '../http.js';
-import { API_PREFIX, type ArtifactDto, type IssueArtifactDto } from '../types.js';
+import { API_PREFIX, type ArtifactDto, type ChatMessageDto, type IssueArtifactDto } from '../types.js';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.log': 'text/plain; charset=utf-8',
@@ -233,8 +234,24 @@ function describeArtifacts(s: Services, org: Organization, list: NonNullable<Ret
     }
     return comments.get(issueId)!.get(id) ?? null;
   };
+  const chats = new Map<string, ChatMessage | null>();
+  const chatOf = (path: string): ChatMessage | null => {
+    const id = path.split('/')[0]!;
+    if (!id.startsWith(`${ID_PREFIX.chatMessage}_`) || !s.runtime.findChatMessage) return null;
+    if (!chats.has(id)) chats.set(id, s.runtime.findChatMessage(org.id, id));
+    return chats.get(id)!;
+  };
   const base = `${API_PREFIX}/orgs/${encodeURIComponent(org.id)}/artifacts/files/`;
   return list.map((a) => {
+    const chat = chatOf(a.path);
+    if (chat) {
+      const downloadPath = base + encodePath(a.path);
+      return {
+        name: a.name, path: a.path, bytes: a.bytes, modifiedAt: a.modifiedAt, contentType: attachmentContentType(a.name, a.file, undefined),
+        source: 'chat', issue: null, runId: null, commentId: null, agentId: chat.agentId, trigger: 'chat',
+        author: chat.role === 'user' ? 'human' : 'agent', downloadPath, viewPath: `${downloadPath}?inline=1`,
+      };
+    }
     const comment = commentOf(a.issueId, a.commentId);
     const run = runOf(a.runId ?? comment?.runId ?? null);
     const issue = issueOf(a.issueId ?? run?.issueId ?? null);
@@ -249,4 +266,20 @@ function describeArtifacts(s: Services, org: Organization, list: NonNullable<Ret
       downloadPath, viewPath: `${downloadPath}?inline=1`,
     };
   });
+}
+
+/** A chat message with links to the files the operator attached (served from the artifact store). */
+export function chatMessageDto(s: Services, org: Organization, m: ChatMessage): ChatMessageDto {
+  if (!m.attachments.length) return { ...m, attachments: [] };
+  const root = s.kernel.paths.artifacts(org.slug) + sep;
+  const base = `${API_PREFIX}/orgs/${encodeURIComponent(org.id)}/artifacts/files/`;
+  return {
+    ...m,
+    attachments: m.attachments.map((a) => {
+      const contentType = attachmentContentType(a.name, a.path, a.mime);
+      if (!a.path.startsWith(root)) return { ...a, contentType };
+      const downloadPath = base + encodePath(a.path.slice(root.length).split(sep).join('/'));
+      return { ...a, contentType, downloadPath, viewPath: `${downloadPath}?inline=1` };
+    }),
+  };
 }

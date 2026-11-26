@@ -218,6 +218,7 @@ describe('static UI and security headers', () => {
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("connect-src 'self' ws: wss:");
     expect(csp).toContain("img-src 'self' data:");
+    expect(csp).toContain("media-src 'self' data: blob:");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['referrer-policy']).toBe('no-referrer');

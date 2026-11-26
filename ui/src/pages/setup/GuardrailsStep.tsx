@@ -16,8 +16,8 @@ type Gate = keyof Overrides;
 
 const PRESETS: ReadonlyArray<{ id: string; name: string; blurb: string; autonomy: number; threshold: number; open: Gate[] }> = [
   { id: 'cautious', name: 'Cautious', blurb: 'Everything risky waits for you. Good for the first weeks.', autonomy: 1, threshold: 10, open: [] },
-  { id: 'balanced', name: 'Balanced', blurb: 'Agents handle routine work; money, hiring and public posts still ask.', autonomy: 1, threshold: 50, open: ['grant_skill', 'promote_skill'] },
-  { id: 'handsoff', name: 'Hands-off', blurb: 'Agents pursue goals on their own; only spending and staffing ask.', autonomy: 2, threshold: 200, open: ['grant_skill', 'promote_skill', 'grant_connector', 'external_send', 'publish'] },
+  { id: 'balanced', name: 'Balanced', blurb: 'Agents handle routine work; money, hiring and public posts still ask.', autonomy: 1, threshold: 50, open: [] },
+  { id: 'handsoff', name: 'Hands-off', blurb: 'Agents pursue goals on their own; only spending and staffing ask.', autonomy: 2, threshold: 200, open: ['grant_connector', 'external_send', 'publish'] },
 ];
 
 export function GuardrailsStep() {

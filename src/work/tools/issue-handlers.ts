@@ -1,18 +1,25 @@
 import { basename } from 'node:path';
 import type { CreateIssueInput } from '../../contracts/org-work.js';
-import { AUTONOMY } from '../../contracts/types.js';
+import { AUTONOMY, SYSTEM } from '../../contracts/types.js';
+import { invalid } from '../../shared/errors.js';
+import { MAX_REWORK } from '../checks.js';
 import type { IssueStatus } from '../../db/schema/work.js';
 import { truncate } from '../../shared/util.js';
 import { publishRunArtifact } from '../artifacts.js';
 import { blockedReasonFor, type WaitArgs } from './waits.js';
 import {
-  actorOf, commentView, issueBrief, issueFull, resolveAgent, resolveIssue, sanitizeArtifacts,
+  actorOf, commentView, issueBrief, issueFull, rawResult, resolveAgent, resolveIssue, sanitizeArtifacts,
   type Handlers,
 } from './support.js';
+import { runGate } from '../gate.js';
+import { textResult } from '../../contracts/tools.js';
 
 type IssueTools =
   | 'inbox' | 'get_issue' | 'search_issues' | 'create_issue' | 'update_issue' | 'comment'
   | 'delegate' | 'escalate' | 'report_progress' | 'save_artifact' | 'review_issue' | 'reassign' | 'hand_off';
+
+/** A date-only deadline means the end of that day (UTC); a time is taken as given. */
+const dueAt = (v: string): number => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T23:59:59Z`) : Date.parse(v));
 
 export const issueHandlers: Handlers<IssueTools> = {
   inbox(env, ctx) {
@@ -65,6 +72,8 @@ export const issueHandlers: Handlers<IssueTools> = {
       reviewerAgentId: args.reviewer ? resolveAgent(env, ctx, args.reviewer).id : undefined,
       parentIssueId: parentRef !== undefined ? resolveIssue(env, ctx, parentRef).id : undefined,
       blockedBy: args.blockedBy?.map((ref) => resolveIssue(env, ctx, ref).id),
+      ...(args.due ? { due: dueAt(args.due) } : {}),
+      ...(args.checks ? { checks: args.checks } : {}),
     };
     return { issue: issueFull(env.work.createIssue(ctx.orgId, input, actorOf(ctx))) };
   },
@@ -84,6 +93,8 @@ export const issueHandlers: Handlers<IssueTools> = {
         status: args.status,
         blockedReason: args.status === 'blocked' ? blockedReasonFor(env, ctx, args, args.blockedReason ?? '') : undefined,
         blockedBy: args.blockedBy?.map((ref) => resolveIssue(env, ctx, ref).id),
+        ...(args.due !== undefined ? { due: args.due === null ? null : dueAt(args.due) } : {}),
+        ...(args.checks !== undefined ? { checks: args.checks } : {}),
       },
       actorOf(ctx),
     );
@@ -117,6 +128,8 @@ export const issueHandlers: Handlers<IssueTools> = {
       labels: c.labels,
       assigneeAgentId: resolveAgent(env, ctx, c.assignee).id,
       reviewerAgentId: c.reviewer ? resolveAgent(env, ctx, c.reviewer).id : undefined,
+      ...(c.due ? { due: dueAt(c.due) } : {}),
+      ...(c.checks ? { checks: c.checks } : {}),
     }));
     const created = env.work.delegate(ctx.orgId, parent.id, children, actorOf(ctx));
     return { parent: issueBrief(parent), children: created.map(issueBrief) };
@@ -145,6 +158,20 @@ export const issueHandlers: Handlers<IssueTools> = {
         : 'Closing work directly needs autonomy 2+, so it was moved to in_review for the owner.';
     }
 
+    // The gate: acceptance checks must pass before the work counts as finished.
+    if (status === 'done' || status === 'in_review') {
+      const gate = runGate(env.kernel, env.work, issue, { actor: actorOf(ctx), extraFiles: attachments.map((a) => a.name), ...(args.evidence ? { evidence: args.evidence } : {}) });
+      if (!gate.green) {
+        if (args.summary.trim()) env.work.addComment(ctx.orgId, issue.id, { body: args.summary, attachments, runId: ctx.runId }, actorOf(ctx));
+        return rawResult(textResult(
+          gate.escalated
+            ? `${gate.verdict}\n\nThis issue failed its checks ${gate.attempt} times and went up the reporting line. Stop working on it in this run.`
+            : `${gate.verdict}\n\nThe issue stays in progress. Fix exactly what the checks name (attach the file, update the tracker, give evidence) and call report_progress again.`,
+          { isError: true },
+        ));
+      }
+    }
+
     let body = args.summary;
     const blockedReason = status === 'blocked' ? blockedReasonFor(env, ctx, args, truncate(args.blockedReason ?? args.summary, 1800)) : null;
     if (status === 'blocked') body = `${waitLine(args)}${args.blockedReason ? `: ${args.blockedReason}` : ''}\n\n${args.summary}`;
@@ -164,7 +191,7 @@ export const issueHandlers: Handlers<IssueTools> = {
       actor,
     );
     const comment = env.work.addComment(ctx.orgId, issue.id, { body, attachments, runId: ctx.runId }, actor);
-    return { issue: issueBrief(updated), status: updated.status, commentId: comment.id, ...(note ? { note } : {}) };
+    return { issue: issueBrief(updated), status: updated.status, commentId: comment.id, ...(note ? { note } : {}), ...(issue.checks.length && status !== 'blocked' ? { checks: 'all green' } : {}) };
   },
 
   /** Put a workspace file in the org's artifact store, where the dashboard can show it. */
@@ -184,10 +211,44 @@ export const issueHandlers: Handlers<IssueTools> = {
     };
   },
 
-  review_issue(env, ctx, args) {
+  async review_issue(env, ctx, args) {
     const issue = resolveIssue(env, ctx, args.issue);
-    const updated = env.work.review(ctx.orgId, issue.id, args.outcome, args.note || undefined, actorOf(ctx));
-    return { issue: issueBrief(updated), reviewOutcome: updated.reviewOutcome, reworkCount: updated.reworkCount };
+    const rejected = args.outcome === 'rejected';
+    if (rejected && !args.note) throw invalid('rejecting needs a `note` saying what failed');
+    const note = rejected
+      ? [
+          `UNIT      #${issue.number} ${issue.title}`,
+          `VERDICT   rejected (round ${issue.reworkCount + 1} of ${MAX_REWORK})`,
+          `REASON    ${args.note}`,
+          ...(args.evidence ? [`EVIDENCE  ${args.evidence}`] : []),
+          `SCOPE     ${args.scope ?? 'fix only what the reason names; keep the rest as it is'}`,
+        ].join('\n')
+      : args.note || undefined;
+    const updated = env.work.review(ctx.orgId, issue.id, args.outcome, note, actorOf(ctx));
+    const out: Record<string, unknown> = { issue: issueBrief(updated), reviewOutcome: updated.reviewOutcome, reworkCount: updated.reworkCount };
+
+    // Correction edge, capped: repeated rejections mean the plan is wrong, not the last attempt.
+    if (rejected && updated.reworkCount >= MAX_REWORK) {
+      try {
+        const up = env.work.escalate(ctx.orgId, issue.id, `Rejected ${updated.reworkCount} times in review; the task itself may need re-planning.\n\n${note}`, SYSTEM);
+        out.escalated = { to: up.assigneeAgentId, status: up.status };
+      } catch (err) {
+        env.kernel.log.warn({ err, issueId: issue.id }, 'escalating a repeatedly rejected issue failed');
+      }
+    }
+
+    // Learning edge: an accepted result's constraint becomes a team lesson for this kind of work.
+    if (!rejected && args.constraint && env.memory) {
+      const reviewer = env.org.findAgent(ctx.orgId, ctx.agentId);
+      const scope = reviewer?.deptId ? { scope: 'dept' as const, scopeId: reviewer.deptId } : { scope: 'org' as const, scopeId: ctx.orgId };
+      const lesson = await env.memory.write(ctx.orgId, {
+        ...scope, kind: 'lesson', content: args.constraint, taskType: issue.taskType ?? null,
+        importance: 0.8, confidence: 0.8, sourceRunId: ctx.runId, author: `agent:${ctx.agentId}`,
+      }, actorOf(ctx));
+      env.kernel.audit.record({ orgId: ctx.orgId, actor: actorOf(ctx), action: 'review.constraint_learned', entityKind: 'issue', entityId: issue.id, issueId: issue.id, data: { memoryId: lesson.id, taskType: issue.taskType ?? null } });
+      out.constraint = { saved: lesson.id, scope: scope.scope };
+    }
+    return out;
   },
 
   hand_off(env, ctx, args) {

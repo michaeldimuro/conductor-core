@@ -3,7 +3,7 @@ import type { ConnectorTemplate, CreateWebhookRequest, GrantInput } from '../../
 import type { CliDeps } from '../deps.js';
 import type { Ctx } from '../context.js';
 import { action, arg, choice, compact, flag, list, oneOf, parseJsonObject, str } from '../command.js';
-import { UsageError } from '../errors.js';
+import { CliError, EXIT, UsageError } from '../errors.js';
 import { clip } from '../output.js';
 import { agentNames, pick, resolveAgent, resolveConnector, resolveGateway, resolveWebhook } from '../resolve.js';
 
@@ -162,6 +162,29 @@ export function connectorCommands(program: Command, deps: CliDeps): void {
       const tool = arg(args, 1, 'tool');
       await ctx.client().retrustTool(o, c.id, tool);
       ctx.emit({ ok: true, connectorId: c.id, tool }, () => ctx.ok(`${tool} on ${c.name} is trusted again`));
+    }));
+
+  connector
+    .command('signin <connector>')
+    .alias('login')
+    .description('sign a connector in with OAuth in your browser (or see whether it is signed in)')
+    .option('--print', 'print the sign-in link instead of opening it')
+    .option('--status', 'only report whether it is signed in')
+    .action(action(deps, async (ctx, args, opts) => {
+      const o = await ctx.org();
+      const c = await resolveConnector(ctx, o, arg(args, 0, 'connector'));
+      if (flag(opts, 'status')) {
+        const s = await ctx.client().connectorOAuthStatus(o, c.id);
+        return ctx.emit({ connectorId: c.id, ...s }, () => ctx.line(s.signedIn ? `${c.name} is signed in${s.expiresAt ? ` (token expires ${new Date(s.expiresAt).toISOString()}${s.refreshable ? ', refreshes itself' : ''})` : ''}` : `${c.name} is not signed in`));
+      }
+      const { authorizationUrl } = await ctx.client().connectorOAuthStart(o, c.id);
+      if (flag(opts, 'print')) return ctx.emit({ connectorId: c.id, authorizationUrl }, () => ctx.line(authorizationUrl));
+      const res = await ctx.deps.exec('open', [authorizationUrl]);
+      if (res.code !== 0) throw new CliError('Could not launch a browser.', EXIT.failure, [`print the link and open it yourself: conductor connector signin ${c.name} --print`]);
+      ctx.emit({ connectorId: c.id, opened: true }, () => {
+        ctx.ok(`opened ${c.name}'s sign-in page in your browser`);
+        ctx.note(`check it afterwards: conductor connector signin ${c.name} --status. No OAuth? Store an API key instead: conductor secret set <ref>`);
+      });
     }));
 
   connector

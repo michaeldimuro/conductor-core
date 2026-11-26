@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import type { Issue, Organization, Run, TimelineEntry } from '../lib/api.js';
 import { ago, blockedText } from '../lib/format.js';
 import { PRIORITIES, STATUS_LABEL, type Directory } from '../lib/org.js';
-import { chainSize, holdingUp, plain, type Need } from '../lib/work.js';
+import { chainSize, holdingUp, onOwner, plain, type Need } from '../lib/work.js';
 import { Icon, PriorityIcon, StatusIcon } from './icons.js';
 import { NeedCard } from './needs.js';
 
@@ -23,7 +23,7 @@ export function IssueBrief({ issue, org, base, dir, timeline, runs, children, op
   const chain = chainSize(issue.id, issue.parentIssueId, open);
   const kids = children ?? [];
   const kidsDone = kids.filter((c) => c.status === 'done').length;
-  const needKind = issue.status === 'blocked' ? 'blocked' : issue.status === 'in_review' && !issue.reviewerAgentId ? 'review' : null;
+  const needKind = !onOwner(issue, open) ? null : issue.status === 'blocked' ? 'blocked' : 'review';
   const need: Need | null = needKind ? { key: issue.id, kind: needKind, title: issue.title, at: issue.updatedAt, chain, issue, agentId: issue.assigneeAgentId } : null;
 
   let now: { icon: 'live' | 'chat' | 'time' | 'check'; text: string; who?: string; when?: number; to?: string };

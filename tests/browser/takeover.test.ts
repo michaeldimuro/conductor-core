@@ -122,8 +122,12 @@ describe('remote takeover (human-in-the-loop auth)', () => {
     );
     await onUrl('/mfa');
     await send({ type: 'mouse', action: 'click', ...POS.first });
+    // Cmd went down but its key-up never reached the viewer (focus moved, Cmd+Tab). The viewer's real
+    // modifier state on the next keys wins, so they still type instead of firing browser shortcuts.
+    await send({ type: 'key', action: 'down', key: 'Meta', mods: 4 });
     // Typed key by key, with one typo corrected by Backspace.
-    for (const key of [...SITE_MFA_CODE.slice(0, 3), '0', 'Backspace', ...SITE_MFA_CODE.slice(3)]) await send({ type: 'key', action: 'press', key });
+    for (const key of [...SITE_MFA_CODE.slice(0, 3), '0', 'Backspace', ...SITE_MFA_CODE.slice(3)]) await send({ type: 'key', action: 'press', key, mods: 0 });
+    await expect(viewer.input({ type: 'key', action: 'press', key: 'a', mods: 16 })).rejects.toMatchObject({ code: 'validation' });
     await send({ type: 'wheel', x: 600, y: 400, deltaX: 0, deltaY: 40 }, { type: 'mouse', action: 'click', ...POS.second });
     await onUrl('/account');
     expect(site.state.mfaPassed).toBe(1);
@@ -165,6 +169,34 @@ describe('remote takeover (human-in-the-loop auth)', () => {
       'browser.takeover_created', 'browser.takeover_claimed', 'browser.takeover_viewer_attached', 'browser.takeover_handed_back', 'browser.takeover_claim_rejected',
     ]));
     expect(JSON.stringify(h.k.audit.query({ limit: 1000 }))).not.toContain(SITE_PASSWORD);
+  }, T);
+
+  it('the owner watches and takes over unasked: agent calls wait for hand-back instead of failing', async () => {
+    const ctx = h.ctx(ada, 'run_1');
+    await h.call(ctx, 'navigate', { url: site.url('/login') });
+    expect(h.svc.liveBrowsers!(org.id)).toEqual([expect.objectContaining({ runId: 'run_1', agentId: ada.id, takeover: null })]);
+    expect(h.svc.liveBrowsers!('org_other')).toEqual([]);
+
+    // Watch-only: frames arrive while the agent keeps working.
+    const frames: Frame[] = [];
+    const stop = await h.svc.watch!(org.id, 'run_1', { sendFrame: (data, meta) => void frames.push({ data, meta }) });
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0), { timeout: 20_000 });
+    expect((await h.call(ctx, 'snapshot')).isError).toBeFalsy();
+    await stop();
+    await expect(h.svc.watch!('org_other', 'run_1', { sendFrame: () => {} })).rejects.toMatchObject({ code: 'not_found' });
+
+    // Take over: the run pauses; the agent's next browser call waits until the owner hands back.
+    const { session, token } = await h.svc.ownerTakeover!(org.id, 'run_1', { kind: 'human', id: 'owner' });
+    expect(h.runControl.paused).toEqual([['run_1', 'needs_human']]);
+    let done = false;
+    const waiting = h.call(ctx, 'snapshot').finally(() => (done = true));
+    h.svc.claimShare(token, 'laptop-1');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(done).toBe(false);
+    await h.svc.handBack(session.id, 'laptop-1');
+    expect((await waiting).isError).toBeFalsy();
+    await vi.waitFor(() => expect(h.runControl.resumed).toEqual(['run_1']));
+    expect(h.k.audit.query({ orgId: org.id, action: 'browser.owner_took_control' })).toHaveLength(1);
   }, T);
 
   it('expires an unclaimed link after 15 minutes: the tool call errors, the run is resumed and the agent unlocked', async () => {

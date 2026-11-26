@@ -1,7 +1,7 @@
 import type { UtilityModel } from '../contracts/kernel.js';
 import type { AgentScorecard } from '../contracts/services.js';
 import { estimateTokens } from '../shared/util.js';
-import { compactDocument, extractiveSummary, heuristicExtract, heuristicProposals, heuristicSkillDraft } from './heuristics.js';
+import { compactDocument, extractiveSummary, heuristicExtract, heuristicProposals } from './heuristics.js';
 import { parseJsonLoose } from './text.js';
 import { parseSteps, readTag } from './transcript.js';
 
@@ -10,7 +10,7 @@ type Response = Awaited<ReturnType<UtilityModel['complete']>>;
 
 /**
  * Prompt conventions understood offline (the same prompts go to a live model):
- *   <task>memory_extraction|skill_draft</task>, <transcript>, <meta> (JSON),
+ *   <task>memory_extraction|skill_curate</task>, <transcript>, <meta> (JSON),
  *   <document> + <budget_tokens>, <scorecards> (JSON).
  */
 export function offlineComplete(req: Request): Response {
@@ -41,9 +41,9 @@ function heuristic(req: Request): string | Record<string, unknown> {
     case 'extract': {
       const steps = parseSteps(readTag(prompt, 'transcript') ?? '');
       const m = meta(prompt);
-      if (readTag(prompt, 'task')?.trim() === 'skill_draft') {
-        return { ...heuristicSkillDraft({ title: str(m.title) ?? 'task', taskType: str(m.taskType), trigger: str(m.trigger), steps, notes: Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === 'string') : [] }) };
-      }
+      // Whether a skill should change is a judgement call; offline there is none (the curator falls back to its own rules).
+      const task = readTag(prompt, 'task')?.trim();
+      if (task === 'skill_curate' || task === 'skill_consolidate' || task === 'skill_merge') return {};
       return { ...heuristicExtract(steps, { title: str(m.title), outcome: str(m.outcome), reviewOutcome: str(m.reviewOutcome) ?? null, expectedOutput: str(m.expectedOutput) }) };
     }
     case 'judge':

@@ -70,9 +70,7 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
     ids.approval = services.governance.approvals.request({ orgId: org.id, kind: 'payment', title: 'Buy a $49 tool seat', payload: { amountUsd: 49 }, requesterAgentId: seo.id }).id;
     const skill = await services.skills.upsert(org.id, { scope: 'agent', scopeId: seo.id, name: 'weekly-seo-audit', description: 'Audit the top pages every Monday.', body: 'Steps.', status: 'draft' }, { kind: 'agent', id: seo.id });
     ids.skill = skill.id;
-    const memory = await services.memory.write(org.id, { scope: 'agent', scopeId: lead.id, kind: 'lesson', content: 'The owner wants emails under 150 words.' }, agentActor);
-    await services.memory.update(org.id, memory.id, { status: 'review' }, OWNER);
-    ids.memory = memory.id;
+    ids.memory = (await services.memory.write(org.id, { scope: 'agent', scopeId: lead.id, kind: 'lesson', content: 'The owner wants emails under 150 words.', confidence: 0.3 }, agentActor)).id;
 
     services.governance.budgets.record({ orgId: org.id, agentId: lead.id, costUsd: 3.5, tokensIn: 1000, tokensOut: 200, provider: 'claude_api', model: 'claude-sonnet-5-5' });
 
@@ -117,7 +115,7 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
     const blocked = card('Fix broken docs links');
     await blocked.getByRole('button', { name: 'Reply' }).tap();
     await blocked.getByRole('textbox').fill('Logged in for you, try again.');
-    await blocked.getByRole('button', { name: 'Send and continue' }).tap();
+    await blocked.getByRole('button', { name: /^Send to / }).tap();
     await blocked.waitFor({ state: 'detached' });
     expect(services.work.getIssue(orgId, ids.blocked!).status).toBe('todo');
 
@@ -128,11 +126,12 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
     clean('Needs you');
   });
 
-  it('keeps what an agent learned, from Needs you', async () => {
+  it('never asks the owner to approve what an agent learned', async () => {
     await page.goto(`${origin}${base}/inbox`);
-    await page.locator('.need-memory').getByRole('button', { name: 'Keep' }).tap();
-    await page.locator('.need-memory').waitFor({ state: 'detached' });
-    expect((await services.memory.get(orgId, ids.memory!)).status).toBe('active');
+    await page.locator('.page').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    expect(await page.locator('.need-memory').count()).toBe(0);
+    expect(services.memory.get(orgId, ids.memory!).status).toBe('active'); // live at once, even at low confidence
     clean('learned');
   });
 
@@ -163,11 +162,12 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
     clean('goals');
   });
 
-  it('activates an agent-written skill from the review queue', async () => {
+  it('lists agent-written skills without asking the owner to review them', async () => {
     await page.goto(`${origin}${base}/skills`);
-    await page.locator('.review-queue').getByRole('button', { name: 'Activate anyway' }).tap();
-    await page.locator('.review-queue').waitFor({ state: 'detached' });
-    expect(services.skills.get(ids.skill!).status).toBe('active');
+    await page.getByRole('button', { name: 'weekly-seo-audit' }).tap();
+    await page.getByRole('dialog').waitFor();
+    expect(await page.locator('.review-queue').count()).toBe(0);
+    expect(await page.getByText(/waiting for your review/i).count()).toBe(0);
     clean('skills');
   });
 

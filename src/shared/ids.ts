@@ -38,6 +38,14 @@ export const ID_PREFIX = {
   scorecard: 'sc',
   loginSession: 'lgn',
   chatMessage: 'chm',
+  meeting: 'mtg',
+  meetingTurn: 'mtt',
+  actionItem: 'mai',
+  routine: 'rtn',
+  tracker: 'trk',
+  trackerRecord: 'trr',
+  trackerEvent: 'tre',
+  memoryEdge: 'mge',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIX;
@@ -56,4 +64,15 @@ export function slugify(input: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
   return s.length > 0 ? s : 'unnamed';
+}
+
+/** A name says what the workflow is: words, not an id ("procedure-9jqak9fc", "issue-1234-fix" are not). */
+export function isMeaningfulSkillName(name: string): boolean {
+  if (name.length < 3 || name.length > 48) return false;
+  if (/^procedure(-|$)/.test(name)) return false;
+  const parts = name.split('-');
+  if (parts.length > 6) return false;
+  // Id-like segments: letters and digits mixed (9jqak9fc), or long numbers.
+  if (parts.some((p) => (/\d/.test(p) && /[a-z]/.test(p) && p.length >= 5) || /^\d{3,}$/.test(p))) return false;
+  return parts.some((p) => /^[a-z]{3,}$/.test(p));
 }

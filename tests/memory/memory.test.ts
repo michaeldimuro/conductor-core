@@ -7,7 +7,7 @@ import type { ToolCallContext } from '../../src/contracts/tools.js';
 import { sessionSummaries } from '../../src/db/schema/index.js';
 import { estimateTokens } from '../../src/shared/util.js';
 import { PROFILE_TOKEN_BUDGET, type BindableMemoryService } from '../../src/memory/index.js';
-import { DAY, makeService, seedRun } from './helpers.js';
+import { call, DAY, makeService, result, say, seedRun } from './helpers.js';
 
 describe('memory: storage, retrieval, write path', () => {
   let k: TestKernel;
@@ -112,17 +112,14 @@ describe('memory: storage, retrieval, write path', () => {
     expect(mem.get(org.id, next.id).status).toBe('active');
   });
 
-  it('routes low-confidence memories to the review queue, hidden from default searches', async () => {
-    const m = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'semantic', entity: 'Initech', content: 'Initech might be switching payroll vendors.', confidence: 0.3 }, agentActor(ada));
-    expect(m.status).toBe('review');
-    expect(await mem.search(org.id, { agentId: ada.id, text: 'Initech payroll vendor' })).toHaveLength(0);
-    const withReview = await mem.search(org.id, { agentId: ada.id, text: 'Initech payroll vendor', includeReview: true });
-    expect(withReview.map((h) => h.memory.id)).toEqual([m.id]);
-    expect(mem.list(org.id, { status: 'review' }).map((x) => x.id)).toEqual([m.id]);
-    // Owner approves from the queue.
-    const approved = await mem.update(org.id, m.id, { status: 'active', confidence: 0.8 }, OWNER);
-    expect(approved.status).toBe('active');
-    expect(await mem.search(org.id, { agentId: ada.id, text: 'Initech payroll vendor' })).toHaveLength(1);
+  it('low-confidence memories are live at once — confidence weighs ranking, nothing waits for the owner', async () => {
+    const unsure = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'semantic', entity: 'Initech', content: 'Initech might be switching payroll vendors.', confidence: 0.3 }, agentActor(ada));
+    const sure = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'semantic', entity: 'Initech', content: 'Initech payroll vendor contract renews in March.', confidence: 0.95 }, agentActor(ada));
+    expect(unsure.status).toBe('active');
+    const hits = await mem.search(org.id, { agentId: ada.id, text: 'Initech payroll vendor' });
+    expect(hits.map((h) => h.memory.id)).toEqual(expect.arrayContaining([unsure.id, sure.id]));
+    expect(hits.find((h) => h.memory.id === sure.id)!.score).toBeGreaterThan(hits.find((h) => h.memory.id === unsure.id)!.score);
+    await expect(mem.update(org.id, unsure.id, { status: 'review' as never }, OWNER)).rejects.toMatchObject({ code: 'validation' });
   });
 
   it('visibility: own ∪ department ∪ org — never another agent\'s private scope, never another org', async () => {
@@ -278,11 +275,11 @@ describe('memory: storage, retrieval, write path', () => {
     });
     const parse = (r: { content: Array<{ type: string; text?: string }> }) => JSON.parse(r.content[0]!.text!) as never;
 
-    it('exposes four tools with schemas and risk levels', async () => {
+    it('exposes its tools with schemas and risk levels', async () => {
       const p = mem.toolProvider();
       expect(p.id).toBe('conductor-memory');
       const tools = await p.tools(ctx(ada));
-      expect(tools.map((t) => [t.name, t.risk])).toEqual([['memory_search', 'read'], ['memory_write', 'write'], ['memory_forget', 'write'], ['session_search', 'read']]);
+      expect(tools.map((t) => [t.name, t.risk])).toEqual([['memory_search', 'read'], ['memory_write', 'write'], ['memory_forget', 'write'], ['session_search', 'read'], ['session_read', 'read'], ['memory_link', 'write'], ['memory_graph', 'read']]);
       for (const t of tools) {
         expect(t.inputSchema.type).toBe('object');
         expect(t.inputSchema.additionalProperties).toBe(false);
@@ -290,16 +287,19 @@ describe('memory: storage, retrieval, write path', () => {
       }
     });
 
-    it('writes to own scope; dept/org scope needs autonomy ≥ 2, otherwise the review queue', async () => {
+    it('writes to own scope; sharing with dept/org needs autonomy ≥ 2, otherwise it stays the agent\'s own — never a review queue', async () => {
       const p = mem.toolProvider();
       const own = parse(await p.call(ctx(ada, 1), 'memory_write', { content: 'The staging database resets every Sunday night.', kind: 'semantic', entity: 'staging' })) as { id: string; status: string };
       expect(own.status).toBe('active');
       const stored = mem.get(org.id, own.id);
       expect([stored.scope, stored.scopeId, stored.sourceRunId, stored.author]).toEqual(['agent', ada.id, 'run_tool', `agent:${ada.id}`]);
 
-      const queued = parse(await p.call(ctx(ada, 1), 'memory_write', { content: 'Everyone must tag releases with the ticket number.', kind: 'procedural', scope: 'org' })) as { id: string; status: string };
-      expect(queued.status).toBe('review');
-      expect(mem.get(org.id, queued.id).scopeId).toBe(org.id);
+      const kept = parse(await p.call(ctx(ada, 1), 'memory_write', { content: 'Everyone must tag releases with the ticket number.', kind: 'procedural', scope: 'org' })) as { id: string; status: string; scope: string; note: string };
+      expect(kept).toMatchObject({ status: 'active', scope: 'agent' });
+      expect(kept.note).toMatch(/own memory/);
+      expect(mem.get(org.id, kept.id).scopeId).toBe(ada.id);
+      const belief = parse(await p.call(ctx(ada, 1), 'memory_write', { content: 'The owner likes weekly summaries on Fridays.', kind: 'owner_model' })) as { id: string };
+      expect(mem.get(org.id, belief.id)).toMatchObject({ status: 'active', scope: 'agent', scopeId: ada.id, kind: 'semantic', entity: 'owner' });
 
       const direct = parse(await p.call(ctx(ada, 2), 'memory_write', { content: 'Engineering freezes deploys on Fridays after 3pm.', kind: 'procedural', scope: 'dept' })) as { id: string; status: string };
       expect(direct.status).toBe('active');
@@ -328,6 +328,37 @@ describe('memory: storage, retrieval, write path', () => {
       k.db.insert(sessionSummaries).values({ runId: run.id, orgId: org.id, agentId: bob.id, issueId: null, summary: 'Migrated the CMS templates.', createdAt: k.clock.now() }).run();
       expect(parse(await p.call(ctx(ada), 'session_search', { query: 'CMS templates' }))).toEqual([]);
       expect((parse(await p.call(ctx(bob), 'session_search', { query: 'CMS templates' })) as unknown[]).length).toBe(1);
+      // Without a query: the agent's own latest runs.
+      expect((parse(await p.call(ctx(bob), 'session_search', {})) as Array<{ runId: string }>).map((r) => r.runId)).toEqual([run.id]);
+      expect(parse(await p.call(ctx(ada), 'session_search', {}))).toEqual([]);
+    });
+
+    it('session_read re-reads one of the agent\'s own past runs in full, a page at a time', async () => {
+      const p = mem.toolProvider();
+      const bob = seedAgent(k, org.id, dept.id, 'Bob');
+      const long = 'x'.repeat(1500);
+      const run = seedRun(k, org.id, ada.id, {}, [
+        say('Opening the vendor portal.'),
+        call('1', 'browser__navigate', { url: 'https://vendor.example/login' }),
+        result('1', 'browser__navigate', `Login page ${long}`),
+        call('2', 'files__write', { path: 'notes.md' }),
+        result('2', 'files__write', 'permission denied', true),
+        say('Saved the notes to the workspace instead.'),
+      ]);
+      k.db.insert(sessionSummaries).values({ runId: run.id, orgId: org.id, agentId: ada.id, issueId: null, summary: 'Pulled vendor invoices.', createdAt: k.clock.now() }).run();
+
+      const first = parse(await p.call(ctx(ada), 'session_read', { run_id: run.id, limit: 4 })) as { totalSteps: number; summary: string; steps: Array<{ step: number; text: string }>; nextOffset: number | null };
+      expect(first).toMatchObject({ totalSteps: 6, summary: 'Pulled vendor invoices.', nextOffset: 4 });
+      expect(first.steps.map((s) => s.step)).toEqual([0, 1, 2, 3]);
+      // Far more detail than the compact transcript reflection works from.
+      expect(first.steps[2]!.text.length).toBeGreaterThan(1500);
+      const rest = parse(await p.call(ctx(ada), 'session_read', { run_id: run.id, offset: first.nextOffset })) as typeof first;
+      expect(rest.nextOffset).toBeNull();
+      expect(rest.steps.map((s) => s.text)).toEqual(['[tool_result error] files__write: permission denied', '[assistant] Saved the notes to the workspace instead.']);
+
+      // Another agent's past is not its memory.
+      await expect(p.call(ctx(bob), 'session_read', { run_id: run.id })).rejects.toMatchObject({ code: 'not_found' });
+      await expect(p.call(ctx(ada), 'session_read', { run_id: run.id, limit: 999 })).rejects.toMatchObject({ code: 'validation' });
     });
   });
 });

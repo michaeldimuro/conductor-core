@@ -9,7 +9,7 @@ import { useAction, useQuery, type QueryResult } from '../../lib/query.js';
 import { Markdown } from '../../components/markdown.js';
 
 const KINDS = ['procedural', 'semantic', 'episodic', 'lesson', 'profile', 'owner_model'] as const;
-const STATUSES = ['active', 'review', 'superseded', 'forgotten'] as const;
+const STATUSES = ['active', 'superseded', 'forgotten'] as const;
 type Scope = Memory['scope'];
 const PAGE = 100;
 
@@ -69,7 +69,6 @@ function MemoryItem({ memory, score, onEdit }: { memory: Memory; score?: number;
         {memory.sourceRunId ? <Link to={`${base}/runs/${memory.sourceRunId}`}>Source run</Link> : null}
       </p>
       <div className="row row-tight">
-        {memory.status === 'review' ? <Button small variant="primary" busy={patch.busy} onClick={() => void patch.run({ status: 'active' })}>Keep</Button> : null}
         <Button icon="edit" small onClick={() => onEdit(memory)}>Edit</Button>
         <Button small busy={patch.busy} onClick={() => void patch.run({ pinned: !memory.pinned })}>{memory.pinned ? 'Unpin' : 'Pin'}</Button>
         {memory.status !== 'forgotten' ? <ConfirmButton icon="remove" small variant="quiet" danger label="Delete" title="Delete this memory" confirmLabel="Delete memory" message="The agent will no longer recall this. The record stays in the audit log." onConfirm={() => forget.run()} /> : null}
@@ -103,7 +102,7 @@ function DocEditor({ q, onSave, label, hint }: { q: QueryResult<DocResponse>; on
 
 export function MemoryTab({ agent }: { agent: Agent }) {
   const { org } = useOrg();
-  const [view, setView] = useState<'browse' | 'review' | 'rules' | 'owner'>('browse');
+  const [view, setView] = useState<'browse' | 'rules' | 'owner'>('browse');
   const [scope, setScope] = useState<Scope>('agent');
   const [kind, setKind] = useState('');
   const [status, setStatus] = useState<Memory['status']>('active');
@@ -117,22 +116,15 @@ export function MemoryTab({ agent }: { agent: Agent }) {
   const list = useQuery(view === 'browse' && !query ? k(org.id, 'memory', 'list', scope, scopeId, kind, status, limit) : null,
     () => api.listMemory(org.id, { scope, scopeId, kind: (kind || undefined) as Memory['kind'] | undefined, status, limit }), o);
   const found = useQuery(view === 'browse' && query ? k(org.id, 'memory', 'search', agent.id, query, kind) : null,
-    () => api.searchMemory(org.id, { agentId: agent.id, text: query, kinds: kind ? [kind as Memory['kind']] : undefined, limit: 50, includeReview: true }), o);
-  // Every scope this agent recalls from: its own, its department's and the organization's.
-  const review = useQuery(k(org.id, 'memory', 'review', agent.id, agent.deptId), async () => {
-    const all = await api.listMemory(org.id, { status: 'review', limit: 500 });
-    return all.filter((m) => m.scope === 'org' || (m.scope === 'dept' && m.scopeId === agent.deptId) || (m.scope === 'agent' && m.scopeId === agent.id));
-  }, o);
+    () => api.searchMemory(org.id, { agentId: agent.id, text: query, kinds: kind ? [kind as Memory['kind']] : undefined, limit: 50 }), o);
   const rules = useQuery(view === 'rules' ? k(org.id, 'memory-doc', agent.id) : null, () => api.getAgentMemoryDoc(org.id, agent.id));
   const owner = useQuery(view === 'owner' ? k(org.id, 'owner-model') : null, () => api.getOwnerModel(org.id));
-  const reviewCount = review.data?.length ?? 0;
 
   return (
     <div className="stack-lg">
       <div className="spread">
         <Segmented label="Memory view" value={view} onChange={setView} options={[
-          { value: 'browse', label: 'Browse' }, { value: 'review', label: reviewCount ? `Review queue (${reviewCount})` : 'Review queue' },
-          { value: 'rules', label: 'MEMORY.md' }, { value: 'owner', label: 'Owner model' },
+          { value: 'browse', label: 'Browse' }, { value: 'rules', label: 'MEMORY.md' }, { value: 'owner', label: 'Owner model' },
         ]} />
         <Button icon="add" variant="primary" onClick={() => setForm({})}>Add memory</Button>
       </div>
@@ -158,7 +150,7 @@ export function MemoryTab({ agent }: { agent: Agent }) {
                 {(hits) => <ul className="memories">{hits.map((h) => <MemoryItem key={h.memory.id} memory={h.memory} score={h.score} onEdit={(memory) => setForm({ memory })} />)}</ul>}
               </Load>
             ) : (
-              <Load q={list} empty={<Empty icon="memory" title="No memories match these filters"><p>Agents write memories after each run. You can also add one yourself.</p></Empty>}>
+              <Load q={list} empty={<Empty icon="memory" title="No memories match these filters"><p>{agent.name} forms its own memories from every run. Nothing here needs your approval.</p></Empty>}>
                 {(items) => (
                   <>
                     <ul className="memories">{items.map((m) => <MemoryItem key={m.id} memory={m} onEdit={(memory) => setForm({ memory })} />)}</ul>
@@ -171,18 +163,10 @@ export function MemoryTab({ agent }: { agent: Agent }) {
         </>
       ) : null}
 
-      {view === 'review' ? (
-        <Panel icon="review" title="Low-confidence memories waiting for you" flush>
-          <p className="panel-body muted">Covers {agent.name}'s own memories and the department and organization memories it recalls from. Each one is labelled with its scope.</p>
-          <Load q={review} empty={<Empty icon="review" title="The review queue is empty"><p>Memories an agent is unsure about land here before they are used.</p></Empty>}>
-            {(items) => <ul className="memories">{items.map((m) => <MemoryItem key={m.id} memory={m} onEdit={(memory) => setForm({ memory })} />)}</ul>}
-          </Load>
-        </Panel>
-      ) : null}
-
       {view === 'rules' ? (
-        <Panel icon="memory" title={`${agent.name}'s standing rules`}>
-          <DocEditor q={rules} label="MEMORY.md" hint="Injected into every run. Keep it short: the nightly consolidation rewrites it to stay under budget." onSave={(content) => api.putAgentMemoryDoc(org.id, agent.id, content)} />
+        <Panel icon="memory" title={`${agent.name}'s memory snapshot`}>
+          <p className="muted">{agent.name} rebuilds this each night from everything it has learned, and reads it at the start of every run. Behind it, every memory and every past run stays on record for {agent.name} to look back on. You do not need to maintain it; anything you add under &quot;Standing rules&quot; is carried over.</p>
+          <DocEditor q={rules} label="MEMORY.md" hint="Rebuilt nightly by the agent. Only the Standing rules section survives an edit." onSave={(content) => api.putAgentMemoryDoc(org.id, agent.id, content)} />
         </Panel>
       ) : null}
       {view === 'owner' ? (

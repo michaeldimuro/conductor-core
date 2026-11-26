@@ -3,6 +3,8 @@ import type { KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Organization } from '../lib/api.js';
 import { useAgents } from '../lib/org.js';
+import { api } from '../lib/api.js';
+import { useQuery } from '../lib/query.js';
 import { setTheme, useTheme } from '../lib/theme.js';
 import { Icon, type IconName } from './icons.js';
 import { NAV_GROUPS } from './nav.js';
@@ -42,6 +44,7 @@ export function CommandPalette({ open, onClose, orgs, org, onShortcuts }: {
   const nav = useNavigate();
   const theme = useTheme();
   const agents = useAgents(open ? org?.id : null);
+  const trackers = useQuery(open && org ? `${org.id}/trackers` : null, () => api.listTrackers(org!.id), { orgId: org?.id ?? null, events: ['tracker.'] });
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -74,6 +77,9 @@ export function CommandPalette({ open, onClose, orgs, org, onShortcuts }: {
       for (const s of ['providers', 'secrets', 'remote', 'gateways', 'webhooks', 'playbooks', 'data']) {
         out.push({ id: `settings-${s}`, group: 'Settings', label: `Settings: ${s === 'data' ? 'Import and export' : s === 'gateways' ? 'Messaging' : s === 'remote' ? 'Remote access' : s[0]!.toUpperCase() + s.slice(1)}`, icon: 'settings', run: go(`${base}/settings/${s}`) });
       }
+      for (const { tracker: t } of trackers.data ?? []) {
+        out.push({ id: `tracker-${t.id}`, group: 'Go to', label: t.name, hint: 'Workspace', icon: 'grid', keywords: `tracker ${t.itemLabel} ${t.slug}`, run: go(`${base}/trackers/${t.slug}`) });
+      }
       for (const a of agents.data ?? []) {
         if (a.status === 'terminated') continue;
         out.push({ id: `agent-${a.id}`, group: 'Agents', label: a.name, hint: a.role, icon: 'agent', keywords: `${a.role} ${a.slug}`, run: go(`${base}/agents/${a.slug}`) });
@@ -87,7 +93,7 @@ export function CommandPalette({ open, onClose, orgs, org, onShortcuts }: {
       { id: 'shortcuts', group: 'Preferences', label: 'Keyboard shortcuts', icon: 'shortcuts', keywords: 'keys help', run: onShortcuts },
     );
     return out;
-  }, [base, org, orgs, agents.data, theme, nav, onShortcuts]);
+  }, [base, org, orgs, agents.data, trackers.data, theme, nav, onShortcuts]);
 
   const results = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => c.group !== 'Settings' && c.group !== 'Agents').concat(commands.filter((c) => c.group === 'Agents').slice(0, 5));

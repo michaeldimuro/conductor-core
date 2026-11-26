@@ -10,6 +10,7 @@ export const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<Nav
       { to: '', label: 'Today', key: 'o', icon: 'overview', end: true, keywords: 'home dashboard overview summary' },
       { to: '/inbox', label: 'Needs you', key: 'y', icon: 'notify', keywords: 'inbox approvals blocked review decisions' },
       { to: '/issues', label: 'Issues', key: 'i', icon: 'issues', keywords: 'board tasks tickets list' },
+      { to: '/routines', label: 'Routines', key: 'r', icon: 'calendar', keywords: 'schedule scheduled cron recurring one-off timer heartbeat' },
       { to: '/goals', label: 'Goals', key: 'g', icon: 'goals', keywords: 'objectives okr' },
       { to: '/artifacts', label: 'Artifacts', key: 'f', icon: 'artifacts', keywords: 'files outputs documents' },
     ],
@@ -18,6 +19,7 @@ export const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<Nav
     label: 'Team',
     items: [
       { to: '/team', label: 'Team', key: 'm', icon: 'agents', keywords: 'agents people working status' },
+      { to: '/meetings', label: 'Meetings', key: 'v', icon: 'meetings', keywords: 'voice call talk meet speak standup sync' },
       { to: '/chart', label: 'Org chart', key: 'c', icon: 'chart', keywords: 'departments hire reporting' },
       { to: '/skills', label: 'Skills', key: 's', icon: 'skills', keywords: 'procedures playbook' },
       { to: '/connectors', label: 'Connectors', key: 'n', icon: 'connectors', keywords: 'tools mcp integrations' },

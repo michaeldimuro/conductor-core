@@ -5,7 +5,7 @@ import type { RunControl } from '../contracts/services.js';
 import type { AdapterRegistry, AdapterRescanResult } from '../contracts/adapter.js';
 import { createGovernance } from '../governance/index.js';
 import { createOrgService } from '../org/index.js';
-import { createWorkService, createTasksToolProvider } from '../work/index.js';
+import { createWorkService, createTasksToolProvider, createRoutineService, createTrackerService } from '../work/index.js';
 import { createSkillService } from '../skills/index.js';
 import { createMemoryService, createUtilityModel, createEmbedder } from '../memory/index.js';
 import { createConnectorGateway, createFilesToolProvider } from '../connectors/index.js';
@@ -20,6 +20,7 @@ import type { Supervisor } from '../runtime/supervisor.js';
 import { DEFAULT_PORT, VERSION, type DaemonConfig, type Services } from './container.js';
 import { bounded } from './lifecycle.js';
 import { watchAdapterPlugins } from './plugin-watch.js';
+import { createMeetingService, createVoiceService } from '../voice/index.js';
 
 export interface ComposeOptions extends KernelOptions {
   config?: Partial<DaemonConfig>;
@@ -72,6 +73,8 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const governance = createGovernance(kernel);
   const org = createOrgService(kernel, { approvals: governance.approvals });
   const work = createWorkService(kernel, { org });
+  const routines = createRoutineService(kernel, org);
+  const trackers = createTrackerService(kernel, org);
 
   const utility = createUtilityModel(kernel, { budgets: governance.budgets });
   const embedder = createEmbedder(kernel);
@@ -99,7 +102,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const pluginWatch = ownRegistry && opts.watchPlugins !== false ? watchAdapterPlugins({ pluginDir, rescan: rescanAdapters, log: kernel.log }) : null;
 
   const runtime = createRuntime(kernel, {
-    org, work, governance, skills, memory, connectors, registry, baseUrl,
+    org, work, routines, trackers, governance, skills, memory, connectors, registry, baseUrl,
     supervisor: opts.supervisor,
     options: { powerAssertion: true, ...opts.runtime },
   });
@@ -118,7 +121,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   runtime.bindBrowser(browser);
 
   // Builtin tool servers — every agent reaches them through the gateway.
-  connectors.registerBuiltin(createTasksToolProvider(kernel, { work, org, approvals: governance.approvals }));
+  connectors.registerBuiltin(createTasksToolProvider(kernel, { work, org, approvals: governance.approvals, routines, trackers, memory }));
   connectors.registerBuiltin(memory.toolProvider());
   connectors.registerBuiltin(skills.toolProvider());
   connectors.registerBuiltin(browser.toolProvider());
@@ -132,9 +135,12 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
     onAccountChange: (provider) => models.invalidate(CLI_PROVIDER_ADAPTER[provider]),
   });
 
+  const voice = createVoiceService(kernel, { org });
+  const meetings = createMeetingService(kernel, { org, work, memory, utility, runtime });
+
   return {
-    kernel, org, work, governance, skills, memory, connectors, browser, runtime, registry, utility, embedder,
-    providerAuth, models,
+    kernel, org, work, routines, trackers, governance, skills, memory, connectors, browser, runtime, registry, utility, embedder,
+    providerAuth, models, voice, meetings,
     baseUrl, publicUrl, version: VERSION, config, rescanAdapters,
     async close(closeOpts: CloseOptions = {}) {
       const graceMs = closeOpts.graceMs ?? Number.POSITIVE_INFINITY;

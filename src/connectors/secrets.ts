@@ -51,6 +51,15 @@ export class SecretResolver {
     return this.read(name);
   }
 
+  /** Like `lookup`, but also says where the value was found (to write a refreshed value back). */
+  async find(name: string): Promise<{ ref: string; value: string } | null> {
+    for (const ref of [...this.authRefs.map((p) => `${p}/${name}`), name]) {
+      const value = await this.read(ref);
+      if (value !== null) return { ref, value };
+    }
+    return null;
+  }
+
   /** A secret stored directly at an auth ref (single-credential connectors). */
   async direct(): Promise<string | null> {
     for (const ref of this.authRefs) {

@@ -21,16 +21,10 @@ export function SkillsTab({ agent }: { agent: Agent }) {
   const inScope = (skills.data ?? []).filter((s) => s.scope === 'global' || s.scope === 'org' || (s.scope === 'dept' && s.scopeId === agent.deptId) || (s.scope === 'agent' && s.scopeId === agent.id));
   const names = new Set(caps.data?.skillNames ?? []);
   const effective = inScope.filter((s) => s.status === 'active' && names.has(s.name));
-  const drafts = inScope.filter((s) => s.status === 'draft' && s.scope === 'agent');
-  const other = inScope.filter((s) => !effective.includes(s) && !drafts.includes(s));
+  const other = inScope.filter((s) => !effective.includes(s));
 
   return (
     <div className="stack-lg">
-      {drafts.length > 0 ? (
-        <Panel icon="review" title={`Drafts awaiting your review (${drafts.length})`} flush>
-          <SkillTable skills={drafts} onOpen={setOpen} dir={dir} />
-        </Panel>
-      ) : null}
       <Panel icon="skills" title="Effective skills" flush>
         <Load q={skills} empty={<Empty icon="skills" title="No skills exist in this organization yet" />}>
           {() => (effective.length === 0 ? <Empty icon="skills" title="This agent loads no skills"><p>It inherits organization and department skills, plus any named below.</p></Empty> : <SkillTable skills={effective} onOpen={setOpen} dir={dir} />)}

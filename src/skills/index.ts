@@ -4,13 +4,14 @@ import { SkillGit } from './git.js';
 import { SkillStore, type SkillCtx, type SkillDeps } from './store.js';
 import { SkillWriter } from './writer.js';
 import { importSkill, manage, upsert } from './authoring.js';
-import { activateLocked, diffVersions, readSkill, rollback, setStatus } from './lifecycle.js';
+import { activateLocked, deleteSkill, diffVersions, readSkill, rollback, setStatus } from './lifecycle.js';
 import { evaluate } from './evaluate.js';
 import { loadBody, resolveForAgent } from './resolve.js';
 import { autoPromoteToDept, onApprovalDecided, promote } from './promote.js';
 import { recordReview, recordUsage, retireStale } from './adapt.js';
 import { addEvalCase, evalCasesOf, removeEvalCase } from './eval-cases.js';
 import { createToolProvider } from './tools.js';
+import { consolidateSkills } from './consolidate.js';
 
 export type { SkillDeps } from './store.js';
 export { scanFiles, scanSkillDir, hasBlockingFinding, type ScanFinding } from './scan.js';
@@ -19,7 +20,7 @@ export { SKILLS_GITIGNORE } from './git.js';
 export { SKILLS_PROVIDER_ID } from './tools.js';
 export { EVAL_CASE_FILES } from './eval-cases.js';
 
-export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordReview' | 'evalCases' | 'addEvalCase' | 'removeEvalCase'>> & {
+export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordReview' | 'evalCases' | 'addEvalCase' | 'removeEvalCase' | 'consolidate'>> & {
   /** The runtime provides the sandboxed eval runner once it exists. */
   setEvalRunner(runner: EvalRunner): void;
   /** Skill ids the run loaded through `load_skill` (pass to `recordUsage`). */
@@ -67,8 +68,10 @@ export function createSkillService(kernel: Kernel, deps: SkillDeps): SkillsConte
     },
     promote: (skillId, toScope, actor) => promote(ctx, skillId, toScope, actor),
     setStatus: (skillId, status, actor) => setStatus(ctx, skillId, status, actor),
+    delete: (skillId, actor, reason) => deleteSkill(ctx, skillId, actor, reason),
     recordUsage: (input) => recordUsage(ctx, input),
     retireStale: (now) => retireStale(ctx, now),
+    consolidate: (input) => consolidateSkills(ctx, input),
     recordReview: (input) => recordReview(ctx, input),
     evalCases: (skillId) => evalCasesOf(ctx, skillId),
     addEvalCase: (skillId, input, actor) => addEvalCase(ctx, skillId, input, actor),

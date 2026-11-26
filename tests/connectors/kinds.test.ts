@@ -11,7 +11,24 @@ import type { Agent, Organization } from '../../src/contracts/rows.js';
 import { OWNER } from '../../src/contracts/types.js';
 import { fakeApprovals, fakeOrg, listen, runCtx, startHttpMcp, textOf } from './helpers.js';
 
-const REQUIRED_TEMPLATES = ['composio', 'arcade', 'zapier', 'make', 'github', 'linear', 'notion', 'slack', 'stripe', 'honcho', 'mem0', 'zep', 'supermemory'];
+const REQUIRED_TEMPLATES = [
+  'composio', 'arcade', 'zapier', 'make', 'n8n', 'github', 'linear', 'notion', 'slack', 'stripe', 'honcho', 'mem0', 'zep', 'supermemory',
+  'sentry', 'posthog', 'supabase', 'neon', 'mongodb', 'pinecone', 'context7', 'circleci', 'netlify', 'render', 'heroku',
+  'brave-search', 'exa', 'tavily', 'firecrawl', 'perplexity', 'apify', 'huggingface', 'elevenlabs', 'figma', 'webflow',
+  'jira', 'confluence', 'airtable', 'hubspot', 'intercom', 'paypal', 'square',
+  // Sign in with OAuth
+  'gmail-google', 'google-calendar-google', 'google-drive-google', 'google-docs-google', 'google-sheets-google', 'google-chat', 'google-workspace-search',
+  'notion-remote', 'sentry-remote', 'supabase-remote', 'webflow-remote', 'fireflies', 'atlassian', 'asana', 'clickup', 'todoist', 'monday', 'granola', 'box', 'canva', 'cloudflare', 'cloudflare-observability', 'prisma', 'attio', 'close',
+  // One app through Composio
+  'gmail', 'google-calendar', 'google-drive', 'google-docs', 'google-sheets', 'google-meet', 'youtube', 'outlook', 'microsoft-teams', 'onedrive', 'sharepoint',
+  'salesforce', 'pipedrive', 'zendesk', 'freshdesk', 'mailchimp', 'linkedin', 'x', 'quickbooks', 'xero', 'docusign', 'dropbox', 'zoom', 'calendly', 'typeform', 'trello', 'shopify',
+  // More keys
+  'resend', 'discord', 'datadog', 'postgres', 'replicate', 'google-maps', 'google-workspace', 'home-assistant', 'obsidian', 'todoist-local', 'telegram',
+];
+/** Templates that need no credential at all; anything else must ask for a key or a sign-in. */
+const KEYLESS = ['microsoft-365', 'playwright', 'fetch', 'git', 'sequential-thinking', 'shopify-dev', 'cloudflare-docs', 'microsoft-learn', 'aws-knowledge', 'deepwiki'];
+const signsIn = (t: { config: Record<string, unknown> }) => (t.config.auth as { type?: string } | undefined)?.type === 'oauth';
+const CATEGORIES = ['toolkit', 'automation', 'dev', 'cloud', 'data', 'observability', 'search', 'ai', 'productivity', 'design', 'comms', 'support', 'sales', 'payments', 'memory', 'other'];
 
 describe('connector kinds and catalog', () => {
   let k: TestKernel;
@@ -34,16 +51,37 @@ describe('connector kinds and catalog', () => {
     k.dispose();
   });
 
+  it('describes every template well enough to install it without reading its docs', () => {
+    const catalog = gw.catalog();
+    expect(new Set(catalog.map((t) => t.id)).size).toBe(catalog.length);
+    for (const t of catalog) {
+      expect(CATEGORIES, t.id).toContain(t.category);
+      expect(t.description.length, t.id).toBeGreaterThan(20);
+      // Every credential has a plain-language label, and help never names a secret the template does not ask for.
+      expect(Object.keys(t.secretHelp ?? {}).sort(), t.id).toEqual([...t.requiredSecrets, ...(t.optionalSecrets ?? [])].sort());
+      // Exactly one way in: a key, a sign-in, or (only for the listed local and docs servers) nothing.
+      if (KEYLESS.includes(t.id)) expect(t.requiredSecrets.length + Number(signsIn(t)), t.id).toBe(0);
+      else expect(t.requiredSecrets.length > 0 || signsIn(t), t.id).toBe(true);
+      for (const h of Object.values(t.secretHelp ?? {})) {
+        expect(h.label.trim(), t.id).not.toBe('');
+        if (h.url) expect(h.url, t.id).toMatch(/^https:\/\//);
+      }
+      // Each secret is actually wired into the config (env, header, bearer auth or URL), or the toolkit's API key ref.
+      const raw = JSON.stringify(t.config);
+      for (const s of t.requiredSecrets) expect(raw, `${t.id} ${s}`).toContain(`"${s}"`);
+    }
+    expect(catalog.filter((t) => t.featured).length).toBeGreaterThanOrEqual(6);
+  });
+
   it('installs every catalog template, storing secrets only in the secret store (FR-11)', async () => {
     const catalog = gw.catalog();
     expect(catalog.map((t) => t.id)).toEqual(expect.arrayContaining(REQUIRED_TEMPLATES));
     for (const t of catalog) {
-      expect(t.requiredSecrets.length, t.id).toBeGreaterThan(0);
       expect(t.docsUrl, t.id).toMatch(/^https:\/\//);
       expect(Object.values(t.suggestedPolicies ?? {}), t.id).toContain('ask');
       const secrets = Object.fromEntries(t.requiredSecrets.map((s) => [s, `value-of-${t.id}-${s}`]));
       // Account-specific settings are never defaulted: a template asks for them and refuses to install without.
-      const required = (t.configFields ?? []).filter((f) => f.required);
+      const required = (t.configFields ?? []).filter((f) => f.required && t.config[f.key] === undefined);
       if (required.length) await expect(gw.installFromTemplate(org.id, t.id, { name: `${t.id}-incomplete`, secrets }, OWNER)).rejects.toThrow(required[0]!.label);
       const config = Object.fromEntries(required.map((f) => [f.key, `my-${f.key}`]));
       const row = await gw.installFromTemplate(org.id, t.id, { secrets, ...(required.length ? { config } : {}) }, OWNER);
@@ -81,6 +119,17 @@ describe('connector kinds and catalog', () => {
     // An explicit per-tool policy on the grant wins over the template.
     gw.grant(org.id, row.id, agent.id, { toolPolicies: { chat_send_message: 'allowed' } }, OWNER);
     expect(textOf(await gw.callTool(runCtx(k, agent), 'slack__chat_send_message', { ...message, text: 'hello' }))).toContain('chat_send_message ok');
+  });
+
+  it('OAuth or API key: a connector that is not signed in uses the API key it was given', async () => {
+    const upstream = await startHttpMcp([{ name: 'list_issues', description: 'List issues' }]);
+    closers.push(upstream.close);
+    const row = await gw.install(org.id, { name: 'tracker', kind: 'mcp_http', config: { url: upstream.url, auth: { type: 'oauth', apiKeyRef: 'API_KEY' } }, authRef: 'org/acme/tracker' }, OWNER);
+    gw.grant(org.id, row.id, agent.id, {}, OWNER);
+    await k.secrets.set('org/acme/tracker/API_KEY', 'lin_api_123');
+    const ok = await gw.callTool(runCtx(k, agent), 'tracker__list_issues', {});
+    expect(textOf(ok)).toContain('list_issues ok');
+    expect(upstream.calls.at(-1)?.authorization).toBe('Bearer lin_api_123');
   });
 
   it('mcp_http OAuth: a missing or expired token raises a connector_auth Approval with the advertised authorization URL', async () => {

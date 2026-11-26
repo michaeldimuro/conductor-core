@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { AgentForm } from '../../components/AgentForm.js';
 import { describeBinding } from '../../components/binding.js';
 import { Button, Chip, ConfirmButton, Empty, ErrorNote, JsonView, Load, Loading, Meter, Panel, Status } from '../../components/ui.js';
@@ -17,7 +17,7 @@ import { ChatTab, RunsTab, TasksTab } from './RunsChat.js';
 import { ScorecardTab } from './ScorecardTab.js';
 import { Icon, type IconName } from '../../components/icons.js';
 import { SkillsTab } from './SkillsTab.js';
-import { useLiveRuns, useOpenIssues, useRecentlyDone } from '../../lib/work.js';
+import { onOwner, useLiveRuns, useOpenIssues, useRecentlyDone } from '../../lib/work.js';
 import { describe } from '../Team.js';
 import { initials } from '../setup/TeamStep.js';
 
@@ -122,7 +122,7 @@ function AgentBrief({ agent }: { agent: Agent }) {
       <dl className="agent-brief-stats">
         <div><dt>Done</dt><dd>{finished.length}</dd></div>
         <div><dt>Open</dt><dd>{mine.length}</dd></div>
-        <div><dt>For you</dt><dd>{mine.filter((i) => i.status === 'blocked' || (i.status === 'in_review' && !i.reviewerAgentId)).length}</dd></div>
+        <div><dt>For you</dt><dd>{mine.filter((i) => onOwner(i, open.data!)).length}</dd></div>
       </dl>
     </section>
   );
@@ -136,6 +136,11 @@ export function AgentPage() {
   const [more, setMore] = useState(false);
   const agent = dir.agents.find((a) => a.slug === slug || a.id === slug);
   const run = useAction(() => runNow(org.id, agent!.id, agent!.name), { invalidate: [k(org.id, 'runs')] });
+  const nav = useNavigate();
+  const meet = useAction(async () => {
+    const m = await api.createMeeting(org.id, { agentIds: [agent!.id] });
+    nav(`${base}/meetings/${m.id}`);
+  }, { invalidate: [k(org.id, 'meetings')], quiet: true });
   if (!agent) {
     return (
       <div className="page page-narrow">
@@ -155,6 +160,7 @@ export function AgentPage() {
         <div className="row page-actions agent-head-actions">
           <span className={`agent-secondary${more ? ' open' : ''}`}><AgentActions agent={agent} onEdit={() => setEditing(true)} /></span>
           <Button className="more-toggle" icon="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}>Actions</Button>
+          <Button icon="meetings" busy={meet.busy} disabled={agent.status !== 'active'} title={`Start a voice meeting with ${agent.name}`} onClick={() => void meet.run()}>Meet</Button>
           <Button icon="play" variant="primary" busy={run.busy} disabled={agent.status !== 'active'} onClick={() => void run.run()}>Run now</Button>
         </div>
       </header>

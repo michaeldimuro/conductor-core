@@ -9,6 +9,7 @@ import type { CapabilitySnapshot } from '../contracts/types.js';
 import { errorMessage } from '../shared/errors.js';
 import { RESUMED_FROM, RunJournal } from './journal.js';
 import { buildSystemPrompt, buildTaskPrompt, type TaskPromptInput } from './prompt.js';
+import { trackerIndex } from '../work/trackers.js';
 import { effectiveBinding, resolveChain, NATIVE_SKILL_ADAPTERS } from './binding.js';
 import { settleIssue } from './settle.js';
 import { approvalBrief, unparkForApproval } from './approval-wake.js';
@@ -97,11 +98,21 @@ export class RunExecutor {
     const { org, agent, dept } = pre;
     let budget: BudgetStatus = pre.budget;
 
-    // A planning wake decomposes one goal; it is void once the goal is gone or already has issues.
+    // A planning wake decomposes one goal; it is void once the goal is gone or already has open issues.
+    // A goal whose planned work all closed without achieving it is planned again (with what was done so far).
     let planGoal: Goal | null = null;
+    let planHistory: TaskPromptInput['planHistory'];
     if (mode === 'loop' && req.goalId) {
       planGoal = this.d.work.listGoals(org.id, { status: 'active' }).find((g) => g.id === req.goalId) ?? null;
-      if (!planGoal || this.d.work.listIssues(org.id, { goalId: planGoal.id, limit: 1 }).length > 0) return noWork('goal already planned');
+      const under = planGoal ? this.d.work.listIssues(org.id, { goalId: planGoal.id, limit: 500 }) : [];
+      if (!planGoal || under.some((x) => x.status !== 'done' && x.status !== 'cancelled')) return noWork('goal already planned');
+      if (under.length > 0) {
+        const done = under.filter((x) => x.status === 'done');
+        planHistory = {
+          done: done.length, cancelled: under.length - done.length,
+          recent: done.sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)).slice(0, 8).map((x) => `#${x.number} ${x.title}`),
+        };
+      }
     }
 
     // Woken because approvals it asked for were decided or expired: say which and how, and put the parked issue back in play.
@@ -204,7 +215,8 @@ export class RunExecutor {
         mode === 'eval'
           ? EMPTY_RECALL
           : await this.d.memory
-              .recall(org.id, agent.id, { title: (issue ?? reviewing)?.title ?? req.recallHint ?? req.prompt ?? agent.goal, body: (issue ?? reviewing)?.body ?? '', taskType: (issue ?? reviewing)?.taskType ?? null })
+              // A planning run recalls by the goal, so lessons learned from accepted work shape the next plan.
+              .recall(org.id, agent.id, { title: (issue ?? reviewing)?.title ?? planGoal?.title ?? req.recallHint ?? req.prompt ?? agent.goal, body: (issue ?? reviewing)?.body ?? planGoal?.description ?? '', taskType: (issue ?? reviewing)?.taskType ?? null })
               .catch((err) => {
                 this.k.log.warn({ err, runId: run.id }, 'memory recall failed; continuing without it');
                 return EMPTY_RECALL;
@@ -223,10 +235,11 @@ export class RunExecutor {
       }
 
       // ── 5–6. Plan + execute ──────────────────────────────────────────────
-      const task: TaskPromptInput = { mode: 'proactive', orgSlug: org.slug, triggerNote: req.triggerNote, goals };
+      const task: TaskPromptInput = { mode: 'proactive', orgSlug: org.slug, triggerNote: req.triggerNote, goals, now: this.k.clock.now() };
       if (planGoal) {
         task.mode = 'plan';
         task.planGoal = planGoal;
+        if (planHistory) task.planHistory = planHistory;
       } else if (mode !== 'loop' || ((req.prompt || approvalNote) && !issue)) {
         task.mode = mode === 'chat' ? 'chat' : 'custom';
         task.customPrompt = [approvalNote, req.prompt].filter(Boolean).join('\n\n');
@@ -285,6 +298,7 @@ export class RunExecutor {
           reports: this.d.org.reportsOf(org.id, agent.id),
           budgetRemainingUsd: budget.remainingUsd,
           nativeSkills: NATIVE_SKILL_ADAPTERS.has(primary.adapterId),
+          trackers: trackerIndex(this.k, this.d.trackers, org.id),
         }),
         prompt: buildTaskPrompt(task),
         model: primary.model, config: primary.config, secrets: primary.secrets,
@@ -380,6 +394,7 @@ export class RunExecutor {
     void this.cancel(entry.run.id, `budget cap reached: ${status.reason ?? 'cap reached'}`);
   }
 
+  /** The org's active trackers for the system prompt (best effort: a failure never blocks a run). */
   private priorEvents(orgId: string, runId: string): RunEvent[] {
     try {
       return this.journal.sessionEvents(orgId, runId);

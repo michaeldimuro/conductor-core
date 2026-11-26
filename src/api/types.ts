@@ -12,9 +12,9 @@ import type {
   OrgTemplate, OrgBundle, GoalNode, TimelineEntry, OrgService, WorkService, IssueArtifact,
 } from '../contracts/org-work.js';
 import type {
-  AgentScorecard, BudgetService, BudgetStatus, ConnectorTemplate, GrantInput, InstallConnectorInput, MemoryWriteInput, MemoryService,
+  AgentScorecard, BudgetService, BudgetStatus, ConnectorCategory, ConnectorTemplate, GrantInput, InstallConnectorInput, MemoryWriteInput, MemoryService,
   Principal, RuntimeService, ScoredMemory, BrowserInputEvent, ConnectorGateway, SkillService, BrowserService,
-  BrowserEngineConfig, BrowserProfileSettings, ExternalBackendConfig, ExternalBackendStatus, RunSkip, EmbedderStatus,
+  BrowserEngineConfig, BrowserProfileSettings, ExternalBackendConfig, ExternalBackendStatus, RunSkip, EmbedderStatus, SkillConsolidationReport,
 } from '../contracts/services.js';
 import type { AdapterRegistry, Health as AdapterHealth, RunEvent } from '../contracts/adapter.js';
 import type { AuditLog, AuditRecord, UtilityModelStatus } from '../contracts/kernel.js';
@@ -45,10 +45,10 @@ export type {
   Organization, Department, Agent, Goal, Project, Issue, Comment, Playbook, Run, Approval, Skill, SkillVersion, Memory,
   Connector, ConnectorGrant, BrowserProfile, BrowserSession, Gateway, Webhook, ConfigRevision, LedgerRow, ChatMessage,
   CreateOrgInput, CreateDeptInput, HireAgentInput, CreateGoalInput, CreateIssueInput, IssueFilter, OrgChartNode, CapabilityRefs,
-  OrgTemplate, OrgBundle, GoalNode, TimelineEntry, AgentScorecard, BudgetStatus, ConnectorTemplate, GrantInput, InstallConnectorInput,
+  OrgTemplate, OrgBundle, GoalNode, TimelineEntry, AgentScorecard, BudgetStatus, ConnectorCategory, ConnectorTemplate, GrantInput, InstallConnectorInput,
   ScoredMemory, BrowserInputEvent, AuditRecord, ProviderBinding, SkillEvalResult, ToolDef, ToolResult, RunEvent, Principal, AdapterHealth,
   BrowserEngineConfig, BrowserProfileSettings, ExternalBackendConfig, ExternalBackendStatus, RunSkip,
-  IssueArtifact, EmbedderStatus, UtilityModelStatus, SkillEvalCase, EvalExpectations,
+  IssueArtifact, EmbedderStatus, UtilityModelStatus, SkillEvalCase, EvalExpectations, SkillConsolidationReport,
 };
 
 export const API_PREFIX = '/api/v1';
@@ -199,6 +199,8 @@ export interface RunNowResponse {
 export interface ChatRequest {
   message: string;
   issueId?: string | null;
+  /** Staged uploads to send with the message (from `stageUpload`). */
+  attachments?: Array<{ name: string; path: string; mime?: string }>;
 }
 export interface ChatResponse {
   reply: string;
@@ -208,7 +210,20 @@ export interface ChatResponse {
 }
 /** `GET /orgs/:orgId/agents/:agentId/chat`: the conversation, oldest first. */
 export interface ChatHistoryResponse {
-  messages: ChatMessage[];
+  messages: ChatMessageDto[];
+}
+/** A chat message whose attached files carry links to view and download them. */
+export interface ChatMessageDto extends Omit<ChatMessage, 'attachments'> {
+  attachments: ChatAttachmentDto[];
+}
+export interface ChatAttachmentDto {
+  name: string;
+  path: string;
+  mime?: string;
+  contentType: string;
+  /** Absent when the file is no longer in the artifact store. */
+  downloadPath?: string;
+  viewPath?: string;
 }
 
 /* ── Work ── */
@@ -498,3 +513,54 @@ export interface OnboardingDraft {
   /** Built by heuristics from the owner's own words (no model available). */
   offline: boolean;
 }
+
+/* ── Trackers (the org's own dashboard pages) ── */
+export type { Tracker, TrackerRecord, TrackerEvent } from '../contracts/rows.js';
+export type { TrackerField, TrackerStage, TrackerFieldType, StageTone, TrackerEventKind } from '../db/schema/trackers.js';
+export type { TrackerSummary, TrackerRollup } from '../work/trackers.js';
+export type { TrackerInput as CreateTrackerRequest, TrackerPatch as UpdateTrackerRequest, RecordInput as UpsertTrackerRecordRequest, EventInput as AddTrackerEventRequest } from '../work/tracker-schemas.js';
+
+/** `GET /orgs/:orgId/trackers` (one per tracker) and `GET /orgs/:orgId/trackers/:tracker`. */
+export interface TrackerDetail {
+  tracker: import('../contracts/rows.js').Tracker;
+  summary: import('../work/trackers.js').TrackerSummary;
+}
+export type TrackerListItem = TrackerDetail;
+/** `GET /orgs/:orgId/tracker-records/:recordId`: the record and its timeline, newest first. */
+export interface TrackerRecordDetail {
+  record: import('../contracts/rows.js').TrackerRecord;
+  events: import('../contracts/rows.js').TrackerEvent[];
+}
+export interface UpsertTrackerRecordResponse {
+  record: import('../contracts/rows.js').TrackerRecord;
+  created: boolean;
+}
+
+/* ── Routines & schedule ── */
+export type { Routine } from '../contracts/rows.js';
+export type { RoutineInput as CreateRoutineRequest, RoutinePatch as UpdateRoutineRequest } from '../work/routines.js';
+
+/** `GET /orgs/:orgId/schedule`: everything that will run on its own, without the owner. */
+export interface ScheduleOverview {
+  /** Routines and one-offs (a one-off is removed once it has run). */
+  routines: import('../contracts/rows.js').Routine[];
+  /** Each agent's own heartbeat cron: it wakes, checks its inbox and works. */
+  heartbeats: Array<{ agentId: string; cron: string; nextRunAt: number | null; status: Agent['status'] }>;
+  /** Install-level maintenance jobs (shared by every organization). */
+  system: Array<{ key: string; name: string; description: string; cron: string; nextRunAt: number | null }>;
+  /** Issues parked until a date: they reopen and wake their assignee on their own. */
+  waitingIssues: Array<{ issueId: string; number: number; title: string; assigneeAgentId: string | null; until: number; note: string }>;
+}
+
+/** `POST /orgs/:orgId/routines/:routineId/run`. */
+export interface RunRoutineResponse {
+  jobId: string;
+  skipped?: RunSkip;
+  /** True when it was a one-off: running it now used it up. */
+  removed: boolean;
+}
+
+export type * from '../voice/types.js';
+
+/** `GET /orgs/:orgId/browser/live`: a browser an agent has open; `takeover` says who holds it when a human does. */
+export interface LiveBrowser { runId: string; agentId: string; url: string; takeover: string | null }

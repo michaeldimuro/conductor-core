@@ -43,10 +43,11 @@ describe('conductor-tasks tool provider', () => {
         'inbox', 'get_issue', 'search_issues', 'create_issue', 'update_issue', 'comment', 'delegate', 'escalate',
         'report_progress', 'review_issue', 'list_goals', 'create_goal', 'list_team', 'propose_hire', 'reassign',
         'request_approval', 'run_playbook', 'list_playbooks', 'propose_termination', 'propose_budget_change', 'propose_skill_grant', 'save_artifact',
-        'view_attachment', 'hand_off',
+        'view_attachment', 'hand_off', 'schedule_run', 'list_schedules', 'cancel_schedule', 'update_goal',
+        'list_trackers', 'define_tracker', 'upsert_record', 'log_record_event', 'find_records', 'update_instructions', 'save_playbook',
       ].sort(),
     );
-    const reads = ['inbox', 'get_issue', 'search_issues', 'list_goals', 'list_team', 'list_playbooks', 'view_attachment'];
+    const reads = ['inbox', 'get_issue', 'search_issues', 'list_goals', 'list_team', 'list_playbooks', 'view_attachment', 'list_schedules', 'list_trackers', 'find_records'];
     for (const def of defs) {
       expect(def.description.length).toBeGreaterThan(20);
       expect(def.risk).toBe(reads.includes(def.name) ? 'read' : 'write');
@@ -506,5 +507,34 @@ describe('conductor-tasks tool provider', () => {
     expect(payloadOf<{ playbooks: unknown[] }>(await call(f.ceo, 'list_playbooks')).playbooks).toEqual([]);
     expect(payloadOf<{ issues: unknown[] }>(await call(f.ceo, 'inbox')).issues).toEqual([]);
     expect(work.getIssue(other.org.id, foreign.id)).toMatchObject({ status: 'todo', assigneeAgentId: other.dev.id });
+  });
+
+  it('agents evolve the operating model: instructions (own, or a report\'s as manager or lead) and playbooks', async () => {
+    const updateAgent = vi.fn((_o: string, id: string, patch: { backstory?: string; goal?: string }) => {
+      k.sqlite.prepare('update agents set backstory = coalesce(?, backstory), goal = coalesce(?, goal) where id = ?').run(patch.backstory ?? null, patch.goal ?? null, id);
+      return org.getAgent(f.org.id, id);
+    });
+    const evolving = createTasksToolProvider(k, { work, org: { ...org, updateAgent } as OrgService, approvals });
+    const ev = (agent: Agent, tool: string, args: Record<string, unknown>) => evolving.call(toolCtx(agent), tool, args);
+
+    expect(payloadOf(await ev(f.dev, 'update_instructions', { addRule: 'Run the linter before asking for review.', reason: 'two rejections for lint' }))).toMatchObject({ changed: true });
+    expect(updateAgent).toHaveBeenLastCalledWith(f.org.id, f.dev.id, { backstory: expect.stringContaining('- Run the linter before asking for review.') }, { kind: 'system', id: `agent:${f.dev.id}` });
+    expect(payloadOf(await ev(f.dev, 'update_instructions', { addRule: 'Run the linter before asking for review.', reason: 'again' }))).toMatchObject({ changed: false });
+    // The lead may refine a report's instructions; a peer may not; agents below autonomy 2 do not see the tool.
+    expect(payloadOf(await ev(f.lead, 'update_instructions', { agent: f.junior.slug, goal: 'Catch regressions before release.', reason: 'missed two' }))).toMatchObject({ changed: true });
+    expect(errorOf(await ev(f.dev, 'update_instructions', { agent: f.marketer.slug, addRule: 'x rule', reason: 'because' }))).toMatch(/forbidden/);
+    expect(errorOf(await ev(f.junior, 'update_instructions', { addRule: 'x rule', reason: 'because' }))).toMatch(/autonomy/);
+    expect(k.audit.query({ orgId: f.org.id, action: 'agent.instructions_evolved' })).toHaveLength(2);
+
+    const made = payloadOf(await ev(f.lead, 'save_playbook', {
+      name: 'Weekly release', reason: 'we do this every Friday by hand',
+      steps: [{ title: 'Cut release', description: 'Tag main', expectedOutput: 'A tag' }, { title: 'Verify', description: 'Smoke test', expectedOutput: 'Pass/fail', agent: f.junior.slug }],
+    }));
+    expect(made).toMatchObject({ created: true, steps: 2 });
+    expect(payloadOf(await ev(f.lead, 'save_playbook', { name: 'weekly release', reason: 'verification was missing a rollback step', steps: [
+      { title: 'Cut release', description: 'Tag main', expectedOutput: 'A tag' }, { title: 'Verify', description: 'Smoke test', expectedOutput: 'Pass/fail' }, { title: 'Rollback plan', description: 'Note the previous tag', expectedOutput: 'Tag' },
+    ] }))).toMatchObject({ created: false, steps: 3 });
+    expect(work.listPlaybooks(f.org.id)).toHaveLength(1);
+    expect(errorOf(await ev(f.lead, 'save_playbook', { name: 'Nothing yet', reason: 'testing it' }))).toMatch(/needs its steps/);
   });
 });

@@ -40,6 +40,32 @@ describe('dashboard uploads', () => {
     expect(existsSync(up.path)).toBe(false);
   });
 
+  it('sends staged uploads with a chat message, drops the staged copy and links the stored files', async () => {
+    const up = (await raw(`/orgs/${h.orgA.slug}/uploads?name=mockup.png&type=image/png`, Buffer.from('png'))).json();
+    const res = await call('POST', `/orgs/${h.orgA.slug}/agents/${h.agent.id}/chat`, { message: 'thoughts?', attachments: [{ name: up.name, path: up.path, mime: up.mime }] });
+    expect(res.statusCode).toBe(200);
+    expect(h.runtime.chat).toHaveBeenCalledWith(h.orgA.id, h.agent.id, 'thoughts?', { issueId: null, history: true, attachments: [{ name: 'mockup.png', path: up.path, mime: 'image/png' }] });
+    expect(existsSync(up.path)).toBe(false);
+
+    // Not a file of this organization: refused before any run starts.
+    const bad = await call('POST', `/orgs/${h.orgA.slug}/agents/${h.agent.id}/chat`, { message: 'x', attachments: [{ name: 'hosts', path: '/etc/hosts' }] });
+    expect(bad.statusCode).toBe(400);
+    expect(h.runtime.chat).toHaveBeenCalledTimes(1);
+
+    const dir = join(h.kernel.paths.artifacts(h.orgA.slug), 'chm_1');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'mockup.png'), 'png');
+    h.runtime.chatHistory.mockReturnValue([{
+      id: 'chm_1', orgId: h.orgA.id, agentId: h.agent.id, role: 'user', body: 'thoughts?', runId: null, error: null, createdAt: 1,
+      attachments: [{ name: 'mockup.png', path: join(dir, 'mockup.png'), mime: 'image/png' }],
+    }]);
+    const [msg] = (await call('GET', `/orgs/${h.orgA.slug}/agents/${h.agent.id}/chat`)).json().messages;
+    expect(msg.attachments[0]).toMatchObject({ name: 'mockup.png', contentType: 'image/png', viewPath: expect.stringContaining('/artifacts/files/chm_1/mockup.png?inline=1') });
+    const got = await h.api.app.inject({ method: 'GET', url: msg.attachments[0].downloadPath, headers: h.owner });
+    expect(got.statusCode).toBe(200);
+    expect(got.body).toBe('png');
+  });
+
   it('refuses comment attachments that are not files of this organization', async () => {
     writeFileSync(join(h.kernel.paths.home, 'owner.token'), 'cnd_secret');
     const profile = join(h.kernel.paths.org(h.orgA.slug), 'browser-profiles', 'ada');

@@ -27,6 +27,15 @@ const httpAuth = z.object({
   /** OAuth client id used when building the authorization URL. */
   clientId: z.string().min(1).optional(),
   scope: z.string().min(1).optional(),
+  /**
+   * OAuth with an API-key alternative: the secret (under the connector's auth ref) holding a key the server also
+   * accepts. Used whenever the connector is not signed in, so the owner can sign in, paste a key, or both.
+   */
+  apiKeyRef: z.string().min(1).max(120).optional(),
+  /** Header the API key goes in (default `Authorization: Bearer <key>`). */
+  apiKeyHeader: z.string().regex(/^[A-Za-z0-9-]{1,80}$/).optional(),
+  /** Extra authorization-URL parameters a vendor needs (Google: `access_type: offline` for a refresh token). */
+  params: z.partialRecord(z.enum(['access_type', 'prompt', 'include_granted_scopes', 'login_hint', 'hd', 'audience']), z.string().min(1).max(200)).optional(),
 });
 
 const httpConfig = z.looseObject({

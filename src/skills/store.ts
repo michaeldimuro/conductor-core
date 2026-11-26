@@ -14,7 +14,7 @@ import type { SkillWriter } from './writer.js';
 export type SkillStatus = Skill['status'];
 
 export interface SkillDeps {
-  org: Pick<OrgService, 'resolveCapabilityRefs' | 'getAgent' | 'getOrg' | 'getDept' | 'leadOf'>;
+  org: Pick<OrgService, 'resolveCapabilityRefs' | 'getAgent' | 'getOrg' | 'getDept' | 'leadOf' | 'listAgents'>;
   approvals: ApprovalService;
   utility: UtilityModel;
   evalRunner?: EvalRunner;

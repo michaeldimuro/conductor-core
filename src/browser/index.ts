@@ -11,6 +11,7 @@ import { BROWSER_PROFILE_KIND } from './revisions.js';
 import { ActionGate } from './sensitive.js';
 import { TakeoverManager } from './takeover.js';
 import { createToolProvider } from './tools.js';
+import { liveBrowsers, watchRun } from './live.js';
 
 export interface BrowserServiceDeps {
   approvals: ApprovalService;
@@ -63,6 +64,9 @@ export function createBrowserService(kernel: Kernel, deps: BrowserServiceDeps): 
     claimShare: (token, viewerId) => takeover.claim(token, viewerId),
     attachViewer: (sessionId, viewerId, io) => takeover.attach(sessionId, viewerId, io),
     handBack: (sessionId, viewerId) => takeover.handBack(sessionId, viewerId),
+    liveBrowsers: (orgId) => liveBrowsers(engine, orgId).map((b) => ({ ...b, takeover: takeover.lockReason(b.runId) })),
+    watch: (orgId, runId, io) => watchRun(engine, kernel.log, orgId, runId, io.sendFrame),
+    ownerTakeover: (orgId, runId, actor) => takeover.ownerTakeover(orgId, runId, actor),
 
     endRun,
     recoverLeases(liveRunIds) {

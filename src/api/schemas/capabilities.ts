@@ -40,12 +40,13 @@ export const addEvalCase = z.strictObject({
   issueId: idStr.nullable().optional(),
 });
 export const skillPromote = z.strictObject({ toScope: scope });
+export const skillConsolidate = z.strictObject({ agentId: z.string().min(1).max(100).optional(), dryRun: z.boolean().optional() });
 export const skillStatusBody = z.strictObject({ status: skillStatus });
 
 /* ── Memory ── */
 const memoryKind = z.enum(MEMORY_KINDS);
 const memoryScope = z.enum(MEMORY_SCOPES);
-const memoryStatus = z.enum(['active', 'review', 'superseded', 'forgotten']);
+const memoryStatus = z.enum(['active', 'superseded', 'forgotten']);
 const unit = z.number().finite().min(0).max(1);
 export const memorySearchQ = z.object({
   text: z.string().min(1).max(2000),
@@ -54,7 +55,6 @@ export const memorySearchQ = z.object({
   entity: z.string().min(1).max(300).optional(),
   taskType: z.string().min(1).max(100).optional(),
   limit: intQ(1, 200).optional(),
-  includeReview: boolQ.optional(),
 });
 export const listMemoryQ = z.object({
   scope: memoryScope.optional(),
@@ -191,10 +191,12 @@ export const sessionBody = z.strictObject({ token: z.string().min(1).max(500) })
 export const claimBody = z.strictObject({ token: z.string().min(1).max(4000) });
 export const callTool = z.strictObject({ arguments: jsonRecord.optional() });
 
+/** The viewer's modifier state (Alt=1, Ctrl=2, Meta=4, Shift=8); must match `inputEventSchema` in src/browser/viewer.ts. */
+const mods = z.number().int().min(0).max(15).optional();
 export const browserInput = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('mouse'), action: z.enum(['move', 'down', 'up', 'click']), x: z.number().finite(), y: z.number().finite(), button: z.enum(['left', 'right', 'middle']).optional() }),
-  z.strictObject({ type: z.literal('wheel'), x: z.number().finite(), y: z.number().finite(), deltaX: z.number().finite(), deltaY: z.number().finite() }),
-  z.strictObject({ type: z.literal('key'), action: z.enum(['down', 'up', 'press']), key: z.string().min(1).max(64) }),
+  z.strictObject({ type: z.literal('mouse'), action: z.enum(['move', 'down', 'up', 'click']), x: z.number().finite(), y: z.number().finite(), button: z.enum(['left', 'right', 'middle']).optional(), mods }),
+  z.strictObject({ type: z.literal('wheel'), x: z.number().finite(), y: z.number().finite(), deltaX: z.number().finite(), deltaY: z.number().finite(), mods }),
+  z.strictObject({ type: z.literal('key'), action: z.enum(['down', 'up', 'press']), key: z.string().min(1).max(64), mods }),
   z.strictObject({ type: z.literal('text'), text: z.string().max(10_000) }),
   z.strictObject({ type: z.literal('navigate'), url: z.string().min(1).max(4000) }),
 ]);

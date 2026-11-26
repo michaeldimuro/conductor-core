@@ -73,6 +73,31 @@ describe('skills', () => {
     expect((await h.run('skills', 'promote', 'release-notes', '--to', 'agent')).code).toBe(2);
   });
 
+  it('consolidates agents\' skills one agent per request: a dry-run plan, then applied', async () => {
+    const report = (dryRun: boolean) => ({
+      dryRun, offline: false,
+      agents: [{
+        agentId: 'agt_1', agentName: 'Sam', before: 5, after: 2, kept: ['bugfix'],
+        merged: [{ into: 'release-build', from: ['release-run-build-lint', 'release-one-step-deploy'], reason: 'same workflow' }],
+        renamed: [{ from: 'procedure-9jqak9fc', to: 'qa-smoke-test' }], retired: [{ name: 'landing-footer-linkedin-link', reason: 'one ticket' }], errors: [],
+      }],
+    });
+    const consolidateSkills = vi.fn(async (_o: string, opts: { dryRun?: boolean }) => report(opts.dryRun === true));
+    const listAgents = vi.fn(async () => [{ id: 'agt_1', name: 'Sam' }]);
+    const h = harness({ env: ENV, client: { consolidateSkills, listAgents } });
+    const plan = await h.run('skills', 'consolidate', '--dry-run');
+    expect(consolidateSkills).toHaveBeenLastCalledWith('acme', { agentId: 'agt_1', dryRun: true });
+    expect(plan.stdout).toContain('Sam: 5 → 2 skills (plan)');
+    expect(plan.stdout).toMatch(/merge\s+release-run-build-lint, release-one-step-deploy → release-build/);
+    expect(plan.stdout).toMatch(/rename\s+procedure-9jqak9fc → qa-smoke-test/);
+    expect(plan.stdout).toMatch(/retire\s+landing-footer-linkedin-link/);
+    expect(plan.stdout).toContain('apply with: conductor skills consolidate');
+    const applied = await h.run('skills', 'consolidate');
+    expect(consolidateSkills).toHaveBeenLastCalledWith('acme', { agentId: 'agt_1' });
+    expect(applied.stdout).toContain('Sam: 5 → 2 skills');
+    expect(applied.stdout).not.toContain('apply with');
+  });
+
   it('imports a skill folder into a scope', async () => {
     const importSkill = vi.fn(async () => skill({ name: 'imported', status: 'draft', version: 1, scope: 'dept' }));
     const h = harness({ env: ENV, dirs: ['/skills/imported'], client: { importSkill, listDepartments: vi.fn(async () => [dept()]) } });
@@ -90,27 +115,27 @@ describe('memory', () => {
   it('searches with agent scope and kinds', async () => {
     const searchMemory = vi.fn(async () => [{ memory: memory(), score: 0.8123, similarity: 0.9 }]);
     const h = harness({ env: ENV, client: { searchMemory, listAgents: agents() } });
-    const r = await h.run('memory', 'search', 'run', 'the', 'tests', '--agent', 'sam', '--kind', 'lesson,procedural', '--limit', '3', '--review');
-    expect(searchMemory).toHaveBeenCalledWith('acme', { text: 'run the tests', agentId: 'agt_sam', kinds: ['lesson', 'procedural'], limit: 3, includeReview: true });
+    const r = await h.run('memory', 'search', 'run', 'the', 'tests', '--agent', 'sam', '--kind', 'lesson,procedural', '--limit', '3');
+    expect(searchMemory).toHaveBeenCalledWith('acme', { text: 'run the tests', agentId: 'agt_sam', kinds: ['lesson', 'procedural'], limit: 3 });
     expect(r.stdout).toMatch(/0\.81\s+lesson\s+agent\s+Always run the tests before pushing\.\s+mem_1/);
     await h.run('--json', 'memory', 'search', 'tests');
     expect(searchMemory).toHaveBeenLastCalledWith('acme', { text: 'tests', limit: 10 });
     expect((await h.run('memory', 'search', 'x', '--kind', 'gossip')).code).toBe(2);
   });
 
-  it('lists memories and the review queue', async () => {
-    const listMemory = vi.fn(async () => [memory({ status: 'review', confidence: 0.4, pinned: true })]);
+  it('lists memories; there is no review queue to approve from', async () => {
+    const listMemory = vi.fn(async () => [memory({ confidence: 0.4, pinned: true })]);
     const h = harness({ env: ENV, client: { listMemory, listAgents: agents() } });
-    const r = await h.run('memory', 'list', '--review');
-    expect(listMemory).toHaveBeenCalledWith('acme', { status: 'review', limit: 50 });
-    expect(r.stdout).toMatch(/mem_1\s+lesson\s+agent\s+review\s+0\.40\s+\*\s+Always run the tests/);
-    expect(r.stderr).toContain('conductor memory approve <id>');
+    const r = await h.run('memory', 'list', '--status', 'active');
+    expect(listMemory).toHaveBeenCalledWith('acme', { status: 'active', limit: 50 });
+    expect(r.stdout).toMatch(/mem_1\s+lesson\s+agent\s+active\s+0\.40\s+\*\s+Always run the tests/);
     await h.run('memory', 'list', '--agent', 'sam', '--kind', 'semantic');
     expect(listMemory).toHaveBeenLastCalledWith('acme', { scope: 'agent', scopeId: 'agt_sam', kind: 'semantic', limit: 50 });
-    expect((await h.run('memory', 'list', '--review', '--status', 'active')).code).toBe(2);
+    expect((await h.run('memory', 'list', '--review')).code).toBe(2);
+    expect((await h.run('memory', 'approve', 'mem_1')).code).not.toBe(0);
   });
 
-  it('shows, edits, pins, approves and forgets', async () => {
+  it('shows, edits, pins and forgets', async () => {
     const updateMemory = vi.fn(async (_o: string, _id: string, patch: object) => memory({ ...patch }));
     const forgetMemory = vi.fn(async () => ({ ok: true }));
     const h = harness({ env: ENV, client: { getMemory: vi.fn(async () => memory()), updateMemory, forgetMemory } });
@@ -125,8 +150,6 @@ describe('memory', () => {
     expect(updateMemory).toHaveBeenLastCalledWith('acme', 'mem_1', { pinned: true });
     await h.run('memory', 'pin', 'mem_1', '--off');
     expect(updateMemory).toHaveBeenLastCalledWith('acme', 'mem_1', { pinned: false });
-    expect((await h.run('memory', 'approve', 'mem_1')).stdout).toContain('approved mem_1');
-    expect(updateMemory).toHaveBeenLastCalledWith('acme', 'mem_1', { status: 'active' });
     expect((await h.run('--json', 'memory', 'forget', 'mem_1')).json()).toEqual({ ok: true, id: 'mem_1' });
     expect(forgetMemory).toHaveBeenCalledWith('acme', 'mem_1');
   });
@@ -233,6 +256,24 @@ describe('connector', () => {
     expect((await h.run('connector', 'retrust', 'github', 'send')).stdout).toContain('send on GitHub is trusted again');
     expect(h.client.retrustTool).toHaveBeenCalledWith('acme', 'con_1', 'send');
     expect((await h.run('--json', 'connector', 'remove', 'github')).json()).toEqual({ ok: true, connectorId: 'con_1' });
+  });
+});
+
+describe('connector sign-in from the CLI', () => {
+  it('opens the OAuth page, prints it on request and reports status', async () => {
+    const h = harness({
+      env: ENV,
+      exec: (cmd) => (cmd === 'open' ? { code: 0, stdout: '', stderr: '' } : undefined),
+      client: {
+        listConnectors: vi.fn(async () => [connector()]),
+        connectorOAuthStart: vi.fn(async () => ({ authorizationUrl: 'https://github.com/login/oauth/authorize?state=s' })),
+        connectorOAuthStatus: vi.fn(async () => ({ signedIn: true, expiresAt: null, refreshable: true })),
+      },
+    });
+    expect((await h.run('connector', 'signin', 'github')).stdout).toContain("opened GitHub's sign-in page");
+    expect(h.execCalls).toEqual([{ command: 'open', args: ['https://github.com/login/oauth/authorize?state=s'] }]);
+    expect((await h.run('connector', 'signin', 'github', '--print')).stdout).toContain('https://github.com/login/oauth/authorize?state=s');
+    expect((await h.run('connector', 'login', 'github', '--status')).stdout).toContain('GitHub is signed in');
   });
 });
 

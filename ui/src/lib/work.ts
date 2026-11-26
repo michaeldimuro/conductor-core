@@ -36,6 +36,16 @@ export function useLiveRuns(orgId: string): QueryResult<Run[]> {
   }, { orgId, events: ['run.started', 'run.finished', 'run.paused', 'run.resumed'], pollMs: 30_000 });
 }
 
+const NO_CARDS = { approvalIssues: new Set<string>(), takeoverIssues: new Set<string>() };
+
+/**
+ * Whether the next step on this issue is the owner's: a review with no agent reviewer,
+ * or a block only the owner can clear (an ask, an approval or sign-in, a runtime park).
+ * Work parked until a date, or waiting on an agent or the outside world, is not.
+ */
+export const onOwner = (i: Issue, open: readonly Issue[]): boolean =>
+  (i.status === 'in_review' && !i.reviewerAgentId) || (i.status === 'blocked' && blockedOnOwner(i, open, NO_CARDS));
+
 export type NeedKind = 'approval' | 'blocked' | 'review' | 'takeover';
 export interface Need {
   key: string;

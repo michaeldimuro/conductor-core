@@ -32,25 +32,32 @@ export const DEFAULT_GATED_ACTIONS = [
   'external_send',
   'publish',
   'grant_connector',
-  'grant_skill',
-  'promote_skill',
 ] as const;
 export type GatedAction = (typeof DEFAULT_GATED_ACTIONS)[number];
+
+/**
+ * Former default gates on skills. Agents now create, evolve, grant and promote skills on their own
+ * (the eval gate and auto-revert are the safety net), so these are no longer gated by default. They
+ * stay accepted in `approvalOverrides` so older settings still validate, and an owner can still
+ * opt back in through `extraGated`.
+ */
+export const RETIRED_GATED_ACTIONS = ['grant_skill', 'promote_skill'] as const;
 
 export interface OrgPolicies {
   /**
    * Explicit owner toggles loosening a default gate: action -> false means
    * "do not require approval". Absent = default (gated).
    */
-  approvalOverrides?: Partial<Record<GatedAction, boolean>>;
+  approvalOverrides?: Partial<Record<GatedAction | (typeof RETIRED_GATED_ACTIONS)[number], boolean>>;
   /** Extra action kinds this org additionally gates (tightening). */
   extraGated?: string[];
   /** Spend above this (USD, single action) always needs approval. */
   approvalSpendThresholdUsd?: number;
-  /** Skill promotion to department scope: 'lead' (lead-reviewed, default) or 'auto' on eval win. */
+  /**
+   * Skill promotion to department scope: 'lead' (the owning agent or its lead promotes, default) or
+   * 'auto' (an agent's skill is copied to its department as soon as it wins its evaluation).
+   */
   deptSkillPromotion?: 'lead' | 'auto';
-  /** Whether org/global skill promotion needs owner approval (default true). */
-  ownerApprovesOrgSkillPromotion?: boolean;
   /** Default network allowlist for sandboxed shell tools. */
   networkAllowlist?: string[];
   /** Preferred toolkit source when both offer the same app. */
@@ -101,8 +108,9 @@ export interface SkillEvalResult {
   score: number;
   notes?: string;
   /**
-   * The evaluation could not be decided (a check that cannot be verified, or the judge gave no
-   * usable verdict). `passed` is false, but this is "needs human review", not a failed skill.
+   * The evaluation was inconclusive (a check that cannot be verified, the judge gave no usable
+   * verdict, or no measurable gain either way). `passed` is false, but this is not a failed skill:
+   * the agent's own evaluation stands and the change goes live (`activate` with `selfEvaluated`).
    */
   needsReview?: boolean;
   /** Replays per arm and case; the metrics are sums over cases of the per-case medians. */

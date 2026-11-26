@@ -6,7 +6,7 @@ import type { Agent, Issue, Run } from '../lib/api.js';
 import { ago } from '../lib/format.js';
 import { k, useDirectory, useOrg } from '../lib/org.js';
 import { useQuery } from '../lib/query.js';
-import { useLiveRuns, useOpenIssues, useRecentlyDone } from '../lib/work.js';
+import { onOwner, useLiveRuns, useOpenIssues, useRecentlyDone } from '../lib/work.js';
 import { initials } from './setup/TeamStep.js';
 
 export type State = 'working' | 'waiting' | 'queued' | 'idle' | 'paused';
@@ -16,7 +16,7 @@ interface Row { agent: Agent; state: State; line: string; to?: string; open: num
 
 export function describe(agent: Agent, live: Run[], open: Issue[], last: Run | undefined, base: string): Pick<Row, 'state' | 'line' | 'to'> {
   if (agent.status === 'paused') return { state: 'paused', line: agent.pausedReason ? `Paused: ${agent.pausedReason}` : 'Paused' };
-  const blocked = open.find((i) => i.assigneeAgentId === agent.id && (i.status === 'blocked' || (i.status === 'in_review' && !i.reviewerAgentId)));
+  const blocked = open.find((i) => i.assigneeAgentId === agent.id && onOwner(i, open));
   const run = live.find((r) => r.agentId === agent.id && r.status === 'running');
   if (run) {
     const issue = run.issueId ? open.find((i) => i.id === run.issueId) : undefined;

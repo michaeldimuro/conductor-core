@@ -3,6 +3,9 @@ import { waitFields } from './waits.js';
 import { AUTONOMY } from '../../contracts/types.js';
 import type { ToolDef, ToolRisk } from '../../contracts/tools.js';
 import { ISSUE_STATUSES } from '../../db/schema/work.js';
+import { TRACKER_SPECS } from './tracker-defs.js';
+import { EVOLVE_SPECS } from './evolve-defs.js';
+import { checksInput } from '../checks.js';
 
 /**
  * The `conductor-tasks` tool catalogue. Each tool's zod schema is the single
@@ -20,6 +23,11 @@ const labels = z.array(z.string().trim().min(1).max(100)).max(50);
 const title = z.string().trim().min(1).max(500);
 const body = z.string().max(200_000);
 const expectedOutput = z.string().max(20_000).describe('What a finished result looks like (the acceptance bar).');
+const checks = checksInput.describe(
+  'Acceptance checks a program evaluates before the work can be reported done: `artifact` (a file is attached, optional name glob), `tracker` (records linked to this issue land in a tracker, optionally in given stages), `children_done`, `evidence` (the report must cite a source for the criterion). ' +
+  'Prefer these over prose: "the output looks good" is not a check.');
+const due = z.union([z.iso.datetime({ offset: true }), z.iso.date()])
+  .describe('Deadline: ISO date ("2026-12-01") or time. Overdue and due-soon work is taken first.');
 
 const artifact = z.strictObject({
   name: z.string().trim().min(1).max(255),
@@ -36,6 +44,8 @@ const childIssue = z.strictObject({
   taskType: z.string().trim().min(1).max(200).optional(),
   priority: priority.optional(),
   labels: labels.optional(),
+  due: due.optional(),
+  checks: checks.optional(),
 });
 
 const empty = z.strictObject({});
@@ -93,6 +103,8 @@ export const TOOL_SPECS = {
       parentIssue: issueRef.optional(),
       blockedBy: z.array(issueRef).max(50).optional().describe('Issues that must be done before this one can start.'),
       labels: labels.optional(),
+      due: due.optional(),
+      checks: checks.optional(),
     }),
   }),
   update_issue: spec({
@@ -108,6 +120,8 @@ export const TOOL_SPECS = {
       priority: priority.optional(),
       labels: labels.optional(),
       goalId: z.string().min(1).max(200).nullable().optional(),
+      due: due.nullable().optional(),
+      checks: checks.optional(),
       blockedBy: z.array(issueRef).max(50).optional(),
       status: z.enum(['backlog', 'todo', 'in_progress', 'blocked', 'cancelled']).optional(),
       blockedReason: z.string().trim().min(1).max(2000).optional().describe('With status "blocked": where things stand and what exactly it waits for (the detail behind waitingOn).'),
@@ -154,7 +168,8 @@ export const TOOL_SPECS = {
   }),
   report_progress: spec({
     description:
-      'Report the result of your work: posts your summary (and artifacts) as a comment and sets the status. "done" closes the issue only when it has no reviewer and you are autonomy 2+; otherwise it goes to in_review.',
+      'Report the result of your work: posts your summary (and artifacts) as a comment and sets the status. "done" closes the issue only when it has no reviewer and you are autonomy 2+; otherwise it goes to in_review. ' +
+      'If the issue has acceptance checks, "done" and "in_review" go through only when every check passes; a red check comes back as a scoped verdict (what failed and why) — fix exactly that and report again.',
     risk: 'write',
     minAutonomy: AUTONOMY.ASSIST,
     schema: z.strictObject({
@@ -164,6 +179,7 @@ export const TOOL_SPECS = {
       blockedReason: z.string().trim().min(1).max(2000).optional().describe('With status "blocked": where things stand and what exactly it waits for (the detail behind waitingOn).'),
       ...waitFields,
       artifacts: z.array(artifact).max(50).optional(),
+      evidence: z.record(z.string(), z.string().max(5000)).optional().describe('For `evidence` checks: check number (or label) → the source that shows it is met (a URL, a file path, #issue or record id).'),
     }),
   }),
   save_artifact: spec({
@@ -179,24 +195,29 @@ export const TOOL_SPECS = {
   }),
   view_attachment: spec({
     description:
-      'Look at a file attached to an issue or a comment (or any file in the artifact store): images are shown to you, text files are returned as text, other files are described with their path so you can open them with your own tools. ' +
+      'Look at a file attached to an issue, a comment or a chat message (or any file in the artifact store): images are shown to you, text files are returned as text, other files are described with their path so you can open them with your own tools. ' +
       'Use it for every attachment the owner or another agent points you at before you act on the comment.',
     risk: 'read',
     minAutonomy: AUTONOMY.ASSIST,
     schema: z.strictObject({
-      path: z.string().min(1).max(4096).describe('The attachment\'s absolute `path`, exactly as listed on the issue, the comment or by get_issue.'),
+      path: z.string().min(1).max(4096).describe('The attachment\'s absolute `path`, exactly as listed on the issue, the comment, the chat message or by get_issue.'),
       offset: z.number().int().min(0).optional().describe('Text files: start reading at this character (for files longer than one read).'),
     }),
   }),
   review_issue: spec({
     description:
-      'Give your verdict on an in_review issue you review (or that belongs to one of your reports): accepted → done, edited → done (you fixed it yourself), rejected → back to todo with your note.',
+      'Give your verdict on an in_review issue you review (or that belongs to one of your reports): accepted → done, edited → done (you fixed it yourself), rejected → back to todo with your note. ' +
+      'Judge by evidence (checks, files, records, sources), not by how confident the report sounds. A rejection returns the unit with a scoped verdict: say what failed (`note`), show it (`evidence`) and bound the fix (`scope`). ' +
+      'After 3 rejections the issue goes back to whoever planned it instead of round again. When accepting, add a `constraint` if the work taught something every future task of this kind should follow — it becomes a team lesson planners see.',
     risk: 'write',
     minAutonomy: AUTONOMY.SUPERVISED,
     schema: z.strictObject({
       issue: issueRef,
       outcome: z.enum(['accepted', 'edited', 'rejected']),
-      note: z.string().trim().max(20_000).optional().describe('Feedback for the assignee; expected when rejecting.'),
+      note: z.string().trim().max(20_000).optional().describe('The reason; required when rejecting.'),
+      evidence: z.string().trim().max(5000).optional().describe('Rejecting: what shows it fails (a quote, a file, a failing check, a URL).'),
+      scope: z.string().trim().max(2000).optional().describe('Rejecting: what the fix may touch, e.g. "only the pricing section".'),
+      constraint: z.string().trim().min(10).max(1000).optional().describe('Accepting: a rule learned from this work for future tasks of its kind, e.g. "Price checks cite at least 3 sold listings from the last 30 days."'),
     }),
   }),
   list_goals: spec({
@@ -221,6 +242,22 @@ export const TOOL_SPECS = {
       target: z.string().max(2000).optional(),
       weight: z.number().min(0).max(1000).optional().describe('Relative weight used to order inboxes (default 1).'),
       due: z.number().int().nonnegative().optional().describe('Due date, epoch milliseconds.'),
+      unit: z.string().trim().max(40).optional().describe('Unit of the numeric target, e.g. "$" or "signups".'),
+      startValue: z.number().finite().optional().describe('Where the metric stands today.'),
+      targetValue: z.number().finite().optional().describe('The number that means the goal is achieved. Set one whenever the goal is measurable: progress and pace are then tracked for you.'),
+    }),
+  }),
+  update_goal: spec({
+    description:
+      'Report where a goal stands: its current value (for a numeric goal not measured from a tracker), a short progress note, or `achieved` (a numeric goal is achieved automatically when it reaches its target). ' +
+      'Report whenever you learn the number changed, so the goal\'s pace — and whether the team is behind — stays true.',
+    risk: 'write',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({
+      goal: z.string().min(1).max(200).describe('Goal id.'),
+      currentValue: z.number().finite().optional(),
+      note: z.string().trim().min(1).max(5000).optional().describe('What changed and why, in one or two sentences.'),
+      status: z.enum(['achieved']).optional(),
     }),
   }),
   list_team: spec({
@@ -300,6 +337,35 @@ export const TOOL_SPECS = {
       payload: z.record(z.string(), z.unknown()).optional().describe('Details the owner needs to decide. Never include secrets.'),
     }),
   }),
+  schedule_run: spec({
+    description:
+      'Schedule a future run: wake yourself or another agent at a set time (`at`, a one-off) or on a recurring cron (`cron`, a routine). ' +
+      'When it is due the agent is woken with your instructions (pinned to `issue` if given). A one-off disappears once it has run. ' +
+      'To park an issue until a date, block it with waitingOn "date" instead: it reopens and wakes its assignee on its own. ' +
+      'Use this for a follow-up check, a reminder for another agent, or a recurring report. Recurring routines need autonomy 2 and run at most every 15 minutes.',
+    risk: 'write',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({
+      title: z.string().trim().min(1).max(200).describe('Short name the owner sees on the Routines page, e.g. "Check launch metrics".'),
+      instructions: z.string().trim().min(1).max(20_000).describe('What the agent should do when woken. Self-contained: the run will not remember this conversation.'),
+      at: z.iso.datetime({ offset: true }).optional().describe('One-off: ISO time it runs (e.g. "2026-12-01T09:00:00Z"). Give exactly one of at / cron.'),
+      cron: z.string().trim().min(9).max(200).optional().describe('Recurring: 5-field cron in the daemon\'s local time, e.g. "0 9 * * 1" (Mondays 09:00).'),
+      agent: agentRef.optional().describe('Who is woken. Default: you.'),
+      issue: issueRef.optional().describe('Pin the run to this issue.'),
+    }),
+  }),
+  list_schedules: spec({
+    description: 'Upcoming scheduled runs and routines that wake you or that you created, with their ids (for cancel_schedule).',
+    risk: 'read',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: empty,
+  }),
+  cancel_schedule: spec({
+    description: 'Cancel a scheduled run or routine that wakes you or that you created.',
+    risk: 'write',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({ id: z.string().min(1).max(200).describe('Routine id ("rtn_…") from schedule_run or list_schedules.') }),
+  }),
   list_playbooks: spec({
     description: 'List the reusable playbooks (sequential or hierarchical step lists) of this organization.',
     risk: 'read',
@@ -313,6 +379,8 @@ export const TOOL_SPECS = {
     minAutonomy: AUTONOMY.SUPERVISED,
     schema: z.strictObject({ playbook: z.string().min(1).max(200).describe('Playbook id or name.'), issue: optionalIssue }),
   }),
+  ...TRACKER_SPECS,
+  ...EVOLVE_SPECS,
 } as const;
 
 export type ToolName = keyof typeof TOOL_SPECS;

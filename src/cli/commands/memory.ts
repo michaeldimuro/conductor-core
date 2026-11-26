@@ -9,7 +9,7 @@ import { resolveAgent } from '../resolve.js';
 
 const KINDS = ['profile', 'owner_model', 'procedural', 'semantic', 'episodic', 'lesson'] as const;
 const SCOPES = ['org', 'dept', 'agent'] as const;
-const STATUSES = ['active', 'review', 'superseded', 'forgotten'] as const;
+const STATUSES = ['active', 'superseded', 'forgotten'] as const;
 const BACKENDS = ['honcho', 'mem0', 'zep', 'supermemory'] as const;
 
 function showMemory(ctx: Ctx, m: Memory): void {
@@ -34,7 +34,7 @@ async function editedDoc(ctx: Ctx, current: string, file: string | undefined, na
 }
 
 export function memoryCommands(program: Command, deps: CliDeps): void {
-  const memory = program.command('memory').description('what agents have learned: search, review, correct and forget');
+  const memory = program.command('memory').description('what agents have learned: search, read and, when you choose to, correct');
 
   memory
     .command('embedder')
@@ -68,7 +68,6 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
     .option('--agent <agent>', 'search as this agent: its own, its department\'s and the org\'s memories')
     .option('--kind <kind,...>', KINDS.join(' | '))
     .option('--limit <n>', 'maximum results', '10')
-    .option('--review', 'include memories still waiting for review')
     .action(action(deps, async (ctx, args, opts) => {
       const o = await ctx.org();
       const hits = await ctx.client().searchMemory(o, compact({
@@ -76,7 +75,6 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
         agentId: str(opts, 'agent') ? (await resolveAgent(ctx, o, str(opts, 'agent')!)).id : undefined,
         kinds: choices(opts, 'kind', KINDS),
         limit: num(opts, 'limit', { int: true, min: 1, max: 200 }),
-        includeReview: flag(opts, 'review') ? true : undefined,
       }));
       ctx.emit(hits, () => ctx.table(
         ['score', 'kind', 'scope', 'content', 'id'],
@@ -87,8 +85,7 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
 
   memory
     .command('list')
-    .description('list memories; --review shows the queue waiting for your approval')
-    .option('--review', 'only low-confidence memories waiting for review')
+    .description('list memories')
     .option('--scope <scope>', SCOPES.join(' | '))
     .option('--agent <agent>', 'only this agent\'s memories')
     .option('--kind <kind>', KINDS.join(' | '))
@@ -96,22 +93,20 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
     .option('--limit <n>', 'maximum rows', '50')
     .action(action(deps, async (ctx, _a, opts) => {
       const o = await ctx.org();
-      if (flag(opts, 'review') && str(opts, 'status')) throw new UsageError('pass either --review or --status, not both');
       const agent = str(opts, 'agent') ? await resolveAgent(ctx, o, str(opts, 'agent')!) : undefined;
       const rows = await ctx.client().listMemory(o, compact({
         scope: agent ? ('agent' as const) : choice(opts, 'scope', SCOPES),
         scopeId: agent?.id,
         kind: choice(opts, 'kind', KINDS),
-        status: flag(opts, 'review') ? ('review' as const) : choice(opts, 'status', STATUSES),
+        status: choice(opts, 'status', STATUSES),
         limit: num(opts, 'limit', { int: true, min: 1, max: 1000 }),
       }));
       ctx.emit(rows, () => {
         ctx.table(
           ['id', 'kind', 'scope', 'status', 'conf', 'pin', 'content'],
           rows.map((m) => [m.id, m.kind, m.scope, m.status, m.confidence.toFixed(2), m.pinned ? '*' : '', clip(m.content, 80)]),
-          flag(opts, 'review') ? 'nothing is waiting for review' : 'no memories yet',
+          'no memories yet',
         );
-        if (flag(opts, 'review') && rows.length) ctx.note(ctx.style.dim('keep: conductor memory approve <id>   ·   drop: conductor memory forget <id>   ·   fix: conductor memory edit <id>'));
       });
     }));
 
@@ -152,7 +147,7 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
 
   memory
     .command('pin <id>')
-    .description('pin a memory so it is never decayed or compressed away')
+    .description('pin a memory so it always ranks high and is never merged away')
     .option('--off', 'unpin instead')
     .action(action(deps, async (ctx, args, opts) => {
       const m = await ctx.client().updateMemory(await ctx.org(), arg(args, 0, 'id'), { pinned: !flag(opts, 'off') });
@@ -166,14 +161,6 @@ export function memoryCommands(program: Command, deps: CliDeps): void {
       const id = arg(args, 0, 'id');
       await ctx.client().forgetMemory(await ctx.org(), id);
       ctx.emit({ ok: true, id }, () => ctx.ok(`forgot ${id}`));
-    }));
-
-  memory
-    .command('approve <id>')
-    .description('approve a memory from the review queue')
-    .action(action(deps, async (ctx, args) => {
-      const m = await ctx.client().updateMemory(await ctx.org(), arg(args, 0, 'id'), { status: 'active' });
-      ctx.emit(m, () => ctx.ok(`approved ${m.id}; agents can recall it now`));
     }));
 
   memory

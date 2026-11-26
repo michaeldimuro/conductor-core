@@ -217,6 +217,29 @@ export class ConductorClient {
     this.request<t.IssueFileDto>('POST', `${V1}${this.issue(org, issue)}/files`, { query: { name, type: file.type || undefined }, raw: file });
   removeIssueFile = (org: string, issue: string | number, name: string) => this.del<t.Ok>(`${this.issue(org, issue)}/files/${e(name)}`);
 
+  /* ── Trackers ── */
+  private tracker = (org: string, tracker: string) => `/orgs/${e(org)}/trackers/${e(tracker)}`;
+  private trackerRecord = (org: string, recordId: string) => `/orgs/${e(org)}/tracker-records/${e(recordId)}`;
+  listTrackers = (org: string, opts: { archived?: boolean } = {}) => this.get<t.TrackerListItem[]>(`/orgs/${e(org)}/trackers`, opts.archived ? { archived: 'true' } : undefined);
+  getTracker = (org: string, tracker: string) => this.get<t.TrackerDetail>(this.tracker(org, tracker));
+  createTracker = (org: string, input: t.CreateTrackerRequest) => this.post<t.Tracker>(`/orgs/${e(org)}/trackers`, input);
+  updateTracker = (org: string, tracker: string, patch: t.UpdateTrackerRequest) => this.patch<t.Tracker>(this.tracker(org, tracker), patch);
+  listTrackerRecords = (org: string, tracker: string, q: { stage?: string; q?: string; open?: boolean; limit?: number } = {}) =>
+    this.get<t.TrackerRecord[]>(`${this.tracker(org, tracker)}/records`, { ...(q.stage ? { stage: q.stage } : {}), ...(q.q ? { q: q.q } : {}), ...(q.open ? { open: 'true' } : {}), ...(q.limit ? { limit: String(q.limit) } : {}) });
+  upsertTrackerRecord = (org: string, tracker: string, input: t.UpsertTrackerRecordRequest) => this.post<t.UpsertTrackerRecordResponse>(`${this.tracker(org, tracker)}/records`, input);
+  getTrackerRecord = (org: string, recordId: string) => this.get<t.TrackerRecordDetail>(this.trackerRecord(org, recordId));
+  updateTrackerRecord = (org: string, recordId: string, patch: Omit<t.UpsertTrackerRecordRequest, 'id'>) => this.patch<t.UpsertTrackerRecordResponse>(this.trackerRecord(org, recordId), patch);
+  deleteTrackerRecord = (org: string, recordId: string) => this.del<t.Ok>(this.trackerRecord(org, recordId));
+  addTrackerEvent = (org: string, recordId: string, input: t.AddTrackerEventRequest) => this.post<t.TrackerEvent>(`${this.trackerRecord(org, recordId)}/events`, input);
+
+  /* ── Routines & schedule ── */
+  schedule = (org: string) => this.get<t.ScheduleOverview>(`/orgs/${e(org)}/schedule`);
+  listRoutines = (org: string) => this.get<t.Routine[]>(`/orgs/${e(org)}/routines`);
+  createRoutine = (org: string, input: t.CreateRoutineRequest) => this.post<t.Routine>(`/orgs/${e(org)}/routines`, input);
+  updateRoutine = (org: string, routineId: string, patch: t.UpdateRoutineRequest) => this.patch<t.Routine>(`/orgs/${e(org)}/routines/${e(routineId)}`, patch);
+  deleteRoutine = (org: string, routineId: string) => this.del<t.Ok>(`/orgs/${e(org)}/routines/${e(routineId)}`);
+  runRoutine = (org: string, routineId: string) => this.post<t.RunRoutineResponse>(`/orgs/${e(org)}/routines/${e(routineId)}/run`, {});
+
   /* ── Playbooks ── */
   listPlaybooks = (org: string) => this.get<t.Playbook[]>(`/orgs/${e(org)}/playbooks`);
   createPlaybook = (org: string, input: t.CreatePlaybookRequest) => this.post<t.Playbook>(`/orgs/${e(org)}/playbooks`, input);
@@ -252,10 +275,12 @@ export class ConductorClient {
   evaluateSkill = (org: string, skillId: string) => this.post<t.SkillEvalResult>(`${this.skill(org, skillId)}/evaluate`);
   activateSkill = (org: string, skillId: string, opts: { force?: boolean } = {}) => this.post<t.Skill>(`${this.skill(org, skillId)}/activate`, opts);
   promoteSkill = (org: string, skillId: string, toScope: t.Skill['scope']) => this.post<t.PromoteSkillResponse>(`${this.skill(org, skillId)}/promote`, { toScope });
+  consolidateSkills = (org: string, opts: { agentId?: string; dryRun?: boolean } = {}) => this.post<t.SkillConsolidationReport>(`/orgs/${e(org)}/skills/consolidate`, opts);
   listSkillEvalCases = (org: string, skillId: string) => this.get<t.SkillEvalCase[]>(`${this.skill(org, skillId)}/eval-cases`);
   addSkillEvalCase = (org: string, skillId: string, input: t.AddEvalCaseRequest) => this.post<t.SkillEvalCase>(`${this.skill(org, skillId)}/eval-cases`, input);
   removeSkillEvalCase = (org: string, skillId: string, caseId: string) => this.del<t.Ok>(`${this.skill(org, skillId)}/eval-cases/${e(caseId)}`);
   setSkillStatus = (org: string, skillId: string, status: t.Skill['status']) => this.put<t.Skill>(`${this.skill(org, skillId)}/status`, { status });
+  deleteSkill = (org: string, skillId: string) => this.del<t.Ok>(this.skill(org, skillId));
 
   /* ── Memory ── */
   searchMemory = (org: string, query: t.MemorySearchQuery) => this.get<t.ScoredMemory[]>(`/orgs/${e(org)}/memory/search`, query as unknown as Query);
@@ -286,6 +311,9 @@ export class ConductorClient {
   removeConnector = (org: string, connectorId: string) => this.del<t.Ok>(this.connector(org, connectorId));
   connectorTools = (org: string, connectorId: string) => this.get<t.DiscoveredTool[]>(`${this.connector(org, connectorId)}/tools`);
   retrustTool = (org: string, connectorId: string, toolName: string) => this.post<t.Ok>(`${this.connector(org, connectorId)}/tools/${e(toolName)}/retrust`);
+  connectorOAuthStart = (org: string, connectorId: string) => this.post<{ authorizationUrl: string }>(`${this.connector(org, connectorId)}/oauth/start`);
+  connectorOAuthStatus = (org: string, connectorId: string) => this.get<{ signedIn: boolean; expiresAt: number | null; refreshable: boolean }>(`${this.connector(org, connectorId)}/oauth`);
+  connectorOAuthSignOut = (org: string, connectorId: string) => this.del<t.Ok>(`${this.connector(org, connectorId)}/oauth`);
   listGrants = (org: string, query?: { agentId?: string; connectorId?: string }) => this.get<t.ConnectorGrant[]>(`/orgs/${e(org)}/connector-grants`, query);
   grantConnector = (org: string, connectorId: string, agent: string, input: t.GrantInput = {}) => this.put<t.GrantResponse>(`${this.connector(org, connectorId)}/grants/${e(agent)}`, input);
   revokeGrant = (org: string, connectorId: string, agent: string) => this.del<t.Ok>(`${this.connector(org, connectorId)}/grants/${e(agent)}`);
@@ -312,6 +340,25 @@ export class ConductorClient {
   updateWebhook = (org: string, webhookId: string, patch: t.UpdateWebhookRequest) => this.patch<t.WebhookDto>(`/orgs/${e(org)}/webhooks/${e(webhookId)}`, patch);
   deleteWebhook = (org: string, webhookId: string) => this.del<t.Ok>(`/orgs/${e(org)}/webhooks/${e(webhookId)}`);
 
+  /* ── Voice ── */
+  voiceStatus = () => this.get<t.VoiceStatus>('/voice');
+  configureVoice = (patch: t.VoiceConfigPatch) => this.put<t.VoiceStatus>('/voice', patch);
+  listVoices = (query?: { refresh?: boolean }) => this.get<{ voices: t.VoiceOption[] }>('/voice/voices', query);
+  setAgentVoice = (org: string, agent: string, voiceId: string | null) => this.put<t.VoiceStatus>(`${this.agent(org, agent)}/voice`, { voiceId });
+  /** URL of the streamed MP3 for `text` (for an <audio> element; the session cookie authenticates). */
+  speechUrl = (text: string, opts: { agentId?: string; voiceId?: string } = {}) => `${this.baseUrl}${V1}/voice/speech${qs({ text, ...opts })}`;
+  transcribe = (audio: Blob) => this.request<t.TranscriptResult>('POST', `${V1}/voice/transcribe`, { query: { type: audio.type || undefined }, raw: audio });
+  listMeetings = (org: string, query?: { limit?: number }) => this.get<t.MeetingDto[]>(`/orgs/${e(org)}/meetings`, query);
+  createMeeting = (org: string, input: t.CreateMeetingInput) => this.post<t.MeetingDto>(`/orgs/${e(org)}/meetings`, input);
+  getMeeting = (org: string, meeting: string) => this.get<t.MeetingDetail>(`/orgs/${e(org)}/meetings/${e(meeting)}`);
+  meetingSay = (org: string, meeting: string, text: string) => this.post<t.MeetingTurnResult>(`/orgs/${e(org)}/meetings/${e(meeting)}/turns`, { text });
+  meetingAudio = (org: string, meeting: string, audio: Blob) =>
+    this.request<{ transcript: string; result: t.MeetingTurnResult | null }>('POST', `${V1}/orgs/${e(org)}/meetings/${e(meeting)}/audio`, { query: { type: audio.type || undefined }, raw: audio });
+  setMeetingAction = (org: string, meeting: string, actionId: string, status: 'proposed' | 'dropped') =>
+    this.put<t.MeetingDto>(`/orgs/${e(org)}/meetings/${e(meeting)}/actions/${e(actionId)}`, { status });
+  endMeeting = (org: string, meeting: string) => this.post<t.MeetingDetail>(`/orgs/${e(org)}/meetings/${e(meeting)}/end`);
+  deleteMeeting = (org: string, meeting: string) => this.del<t.Ok>(`/orgs/${e(org)}/meetings/${e(meeting)}`);
+
   /* ── Agent-facing API (run token) ── */
   agentMe = () => this.get<t.AgentMeResponse>('/agent/me');
   agentTools = () => this.get<t.ToolDef[]>('/agent/tools');
@@ -320,4 +367,7 @@ export class ConductorClient {
   /* ── Takeover (cookie-based; for browser use) ── */
   claimTakeover = (token: string) => this.post<t.ClaimResponse>('/takeover/claim', { token });
   handBackTakeover = (sessionId: string) => this.post<t.Ok>(`/takeover/${e(sessionId)}/hand-back`);
+  /** Browsers agents have open right now (owner watch / take over). */
+  listLiveBrowsers = (org: string) => this.get<t.LiveBrowser[]>(`/orgs/${e(org)}/browser/live`);
+  takeOverBrowser = (org: string, runId: string) => this.post<t.TakeoverLinkResponse>(`/orgs/${e(org)}/browser/live/${e(runId)}/take-over`);
 }

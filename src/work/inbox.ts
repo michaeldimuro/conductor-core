@@ -47,7 +47,12 @@ export function inbox(ctx: WorkCtx, orgId: string, agentId: string): Inbox {
         sql.raw(BLOCKERS_DONE_SQL),
       ),
     )
-    .orderBy(asc(issues.priority), sql`coalesce(${goals.weight}, 0) DESC`, asc(issues.createdAt), asc(issues.number))
+    // Deadlines raise urgency: overdue or due within a day counts as urgent, due within a week as high.
+    .orderBy(
+      sql`min(${issues.priority}, case when ${issues.due} is null then 3 when ${issues.due} <= ${ctx.now() + 86_400_000} then 0 when ${issues.due} <= ${ctx.now() + 7 * 86_400_000} then 1 else 3 end)`,
+      sql`coalesce(${issues.due}, 9007199254740991)`,
+      sql`coalesce(${goals.weight}, 0) DESC`, asc(issues.createdAt), asc(issues.number),
+    )
     .all();
 
   const since = cursorOf(ctx, orgId, agentId);

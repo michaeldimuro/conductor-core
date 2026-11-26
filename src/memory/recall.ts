@@ -9,7 +9,9 @@ import { memories } from '../db/schema/index.js';
 import { invalid } from '../shared/errors.js';
 import { estimateTokens } from '../shared/util.js';
 import { byScore, PROFILE_TOKEN_BUDGET } from './ranking.js';
+import { SNAPSHOT_MARK } from './snapshot.js';
 import type { MemoryStore } from './store.js';
+import { edgeLine, type MemoryGraph } from './graph.js';
 import { ftsQuery, mentionsEntity } from './text.js';
 
 const MAX_DOC_CHARS = 200_000;
@@ -38,6 +40,7 @@ export class Recall {
   constructor(
     private readonly kernel: Kernel,
     private readonly store: MemoryStore,
+    private readonly graph?: MemoryGraph,
   ) {}
 
   /* ───────────── MEMORY.md / USER.md ───────────── */
@@ -89,14 +92,17 @@ export class Recall {
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.importance - a.importance || b.createdAt - a.createdAt);
   }
 
-  /** Role card + MEMORY.md + `profile` memories, within the 2k-token budget. The card is never cut. */
+  /** Role card + MEMORY.md (the nightly snapshot) + newer `profile` memories, within the token budget. The card is never cut. */
   profile(orgId: string, agentId: string): string {
     const { file, agent } = this.agentFile(orgId, agentId);
     const card = fitTokens(roleCard(agent), PROFILE_TOKEN_BUDGET);
     const rules = this.standing(orgId, 'profile', 'agent', agentId).map((m) => `- ${m.content}`);
-    const doc = [this.readDoc(file).trim(), rules.length > 0 ? rules.join('\n') : ''].filter(Boolean).join('\n');
+    const written = this.readDoc(file).replace(SNAPSHOT_MARK, '').trim();
+    // `profile` memories the agent wrote since the last snapshot; ones already in the file are not repeated.
+    const fresh = rules.filter((r) => !written.includes(r.slice(2)));
+    const doc = [written, fresh.length > 0 ? fresh.join('\n') : ''].filter(Boolean).join('\n');
     if (!doc) return card;
-    const header = '\n\n## Standing rules (MEMORY.md)\n';
+    const header = '\n\n## MEMORY.md\n';
     const remaining = PROFILE_TOKEN_BUDGET - estimateTokens(card) - estimateTokens(header);
     const body = fitTokens(doc, remaining);
     return body ? `${card}${header}${body}` : card;
@@ -147,7 +153,14 @@ export class Recall {
     const picked = [...first, ...rest].slice(0, RECALL_LIMIT);
     this.store.bump(picked.map((s) => s.memory));
 
-    return { profile: this.profile(orgId, agentId), ownerModel: this.ownerModel(orgId), memories: picked };
+    // The graph: what is known about the entities the task mentions, one hop out.
+    let graph: string[] = [];
+    try {
+      graph = this.graph ? this.graph.about(orgId, text).map(edgeLine) : [];
+    } catch (err) {
+      this.kernel.log.warn({ err, orgId }, 'graph recall failed; continuing without it');
+    }
+    return { profile: this.profile(orgId, agentId), ownerModel: this.ownerModel(orgId), memories: picked, ...(graph.length ? { graph } : {}) };
   }
 
   /* ───────────── session search ───────────── */

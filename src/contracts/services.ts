@@ -115,7 +115,7 @@ export interface Governance {
 /* ───────────────────────── Skills ───────────────────────── */
 
 export interface SkillManageInput {
-  action: 'create' | 'patch' | 'deprecate';
+  action: 'create' | 'patch' | 'delete';
   name: string;
   description?: string;
   /** SKILL.md body (instructions) for create; full replacement body for patch when given. */
@@ -126,6 +126,8 @@ export interface SkillManageInput {
   /** Extra files, relative path → content (scripts/, references/, assets/). */
   files?: Record<string, string>;
   reason?: string;
+  /** agent (default) | dept (department lead) | org (a lead). */
+  scope?: 'agent' | 'dept' | 'org';
 }
 
 export interface SkillService {
@@ -133,7 +135,7 @@ export interface SkillService {
   resolveForAgent(orgId: string, agentId: string): ResolvedSkillRef[];
   /** Progressive disclosure: full SKILL.md body, only when the agent decides it applies. */
   loadBody(orgId: string, agentId: string, name: string): string;
-  /** The built-in `skill_manage` tool: agent writes into its OWN scope with status draft. */
+  /** The built-in `skill_manage` tool: agent writes into its OWN scope (new skills start as draft, patches to live skills as candidates). */
   manage(ctx: { orgId: string; agentId: string; runId?: string; issueId?: string | null }, input: SkillManageInput): Promise<Skill>;
   /** Human/owner authoring into any scope. */
   upsert(orgId: string | null, input: { scope: Scope; scopeId: string | null; name: string; description: string; body: string; files?: Record<string, string>; status?: Skill['status'] }, actor: Actor): Promise<Skill>;
@@ -148,15 +150,27 @@ export interface SkillService {
   rollback(skillId: string, toVersion: number, actor: Actor): Promise<Skill>;
   /** Replay with and without the skill in a sandboxed workspace; store result on the version. */
   evaluate(skillId: string): Promise<SkillEvalResult>;
-  /** draft → active (after scan + eval gate). `force` lets the owner skip the eval. */
-  activate(skillId: string, actor: Actor, opts?: { force?: boolean }): Promise<Skill>;
-  /** Promote to a wider scope. dept: lead (or auto per policy); org/global: owner approval. */
+  /**
+   * draft → active (after scan + eval gate). `selfEvaluated`: the agent's own evaluation stands when
+   * the replay could not run or decide (a clear loss still blocks). `force` lets the owner skip the eval.
+   */
+  activate(skillId: string, actor: Actor, opts?: { force?: boolean; selfEvaluated?: boolean }): Promise<Skill>;
+  /** Promote to a wider scope. dept/org: the owning agent or its lead, directly; global: the owner. */
   promote(skillId: string, toScope: Scope, actor: Actor): Promise<{ skill?: Skill; approval?: Approval }>;
   setStatus(skillId: string, status: Skill['status'], actor: Actor): Promise<Skill>;
+  /** Delete a skill for good: folder removed in one git commit (content stays in history), rows deleted. Returns the row as it was. */
+  delete(skillId: string, actor: Actor, reason?: string): Promise<Skill>;
   /** Record run outcome for the skills a run loaded; may trigger auto-revert of a regressed version. */
   recordUsage(input: { orgId: string; runId: string; agentId: string; skillIds: string[]; success: boolean | null; humanEdited?: boolean; costUsd: number; steps: number }): Promise<void>;
-  /** Mark skills unused for 60 days (or superseded) deprecated. Returns retired ids. */
+  /** Delete skills unused for 60 days, drafts that never went live, and superseded copies. Returns deleted ids. */
   retireStale(now?: number): Promise<string[]>;
+  /**
+   * Consolidate an agent's own skills into a small set of meaningful, repeatable procedures:
+   * overlapping skills are merged, id-named ones renamed, one-off task write-ups and facts retired.
+   * Without `agentId`, every agent of the org. `dryRun` returns the plan without changing anything;
+   * `onlyChanged` skips agents whose skills did not change since their last consolidation.
+   */
+  consolidate?(input: { orgId: string; agentId?: string; dryRun?: boolean; onlyChanged?: boolean }): Promise<SkillConsolidationReport>;
   toolProvider(): BuiltinToolProvider;
   /**
    * A review verdict arrived after the run's usage was recorded: correct the outcome of the usages
@@ -167,6 +181,27 @@ export interface SkillService {
   evalCases?(skillId: string): SkillEvalCase[];
   addEvalCase?(skillId: string, input: { prompt: string; criteria?: string; expect?: EvalExpectations; issueId?: string | null }, actor: Actor): SkillEvalCase;
   removeEvalCase?(skillId: string, caseId: string, actor: Actor): void;
+}
+
+/** What one skill consolidation decided (and, unless it was a dry run, did) per agent. */
+export interface SkillConsolidationReport {
+  dryRun: boolean;
+  /** True when no utility model answered and only the deterministic rules were applied. */
+  offline: boolean;
+  agents: Array<{
+    agentId: string;
+    agentName: string;
+    before: number;
+    after: number;
+    /** Kept as is. */
+    kept: string[];
+    /** Several skills folded into one procedure (`into` may be one of `from`, or a new name). */
+    merged: Array<{ into: string; from: string[]; reason: string }>;
+    /** One skill re-filed under a meaningful name. */
+    renamed: Array<{ from: string; to: string }>;
+    retired: Array<{ name: string; reason: string }>;
+    errors: string[];
+  }>;
 }
 
 /** Runs a prompt in an isolated sandbox workspace for skill evals. Implemented by the runtime. */
@@ -208,13 +243,15 @@ export interface RecallBundle {
   ownerModel: string;
   /** Retrieved procedural/semantic/episodic memories + high-priority lessons. */
   memories: ScoredMemory[];
+  /** Known relations (memory graph) about the entities the task mentions, as `A —relation→ B` lines. */
+  graph?: string[];
 }
 
 export interface ReflectionResult {
   grade: RunGrade;
   memoriesWritten: string[];
-  memoriesQueued: string[];
-  skillCandidate: { trigger: string; suggestedName: string } | null;
+  /** What the skill curator decided for this run (null when nothing about it called for a look). */
+  skillCandidate: { decision: 'none' | 'create' | 'revise'; name: string | null; reason: string; signals: string[]; applied: boolean } | null;
   summary: string;
 }
 
@@ -231,28 +268,56 @@ export interface AgentScorecard {
   byTaskType: Array<{ taskType: string; runs: number; successRate: number; costPerIssue: number }>;
 }
 
+/** A page of one past run, as the agent that did it can re-read it (its long-term reference memory). */
+export interface SessionTranscript {
+  runId: string;
+  issueId: string | null;
+  /** `#12 Title` of the issue the run worked on. */
+  task: string | null;
+  /** What the agent was asked (the issue body). */
+  request: string | null;
+  startedAt: number;
+  endedAt: number | null;
+  status: string;
+  outcome: string | null;
+  summary: string | null;
+  totalSteps: number;
+  steps: Array<{ step: number; text: string }>;
+  /** Pass as `offset` to read on; null at the end of the run. */
+  nextOffset: number | null;
+}
+
 export interface MemoryService {
-  /** Write with contradiction handling: near-duplicates merge, conflicting facts supersede (old kept). Confidence below threshold → review queue. */
+  /** Write with contradiction handling: near-duplicates merge, conflicting facts supersede (old kept). Live at once — nothing waits for the owner. */
   write(orgId: string, input: MemoryWriteInput, actor: Actor): Promise<Memory>;
   /** Hybrid FTS5 + vector search over scopes visible to the agent (its own ∪ its dept ∪ org). */
-  search(orgId: string, query: { agentId?: string; text: string; kinds?: MemoryKind[]; entity?: string; taskType?: string; limit?: number; includeReview?: boolean }): Promise<ScoredMemory[]>;
+  search(orgId: string, query: { agentId?: string; text: string; kinds?: MemoryKind[]; entity?: string; taskType?: string; limit?: number }): Promise<ScoredMemory[]>;
   recall(orgId: string, agentId: string, task: { title: string; body: string; taskType?: string | null }): Promise<RecallBundle>;
   forget(orgId: string, memoryId: string, actor: Actor): void;
   update(orgId: string, memoryId: string, patch: { content?: string; importance?: number; confidence?: number; pinned?: boolean; status?: Memory['status']; kind?: MemoryKind }, actor: Actor): Promise<Memory>;
   get(orgId: string, memoryId: string): Memory;
   list(orgId: string, filter?: { scope?: MemoryScope; scopeId?: string; kind?: MemoryKind; status?: Memory['status']; limit?: number; offset?: number }): Memory[];
-  /** Read/replace the agent's MEMORY.md (standing rules). */
+  /** Read/replace the agent's MEMORY.md (its consolidated snapshot, rebuilt nightly; standing rules carry over). */
   getProfileDoc(orgId: string, agentId: string): string;
   setProfileDoc(orgId: string, agentId: string, content: string, actor: Actor): void;
   getOwnerModel(orgId: string): string;
   setOwnerModel(orgId: string, content: string, actor: Actor): void;
   /** FTS5 search across past run summaries. */
   searchSessions(orgId: string, agentId: string | null, text: string, limit?: number): Array<{ runId: string; issueId: string | null; summary: string; createdAt: number }>;
+  /** Re-read one of the agent's own past runs in full, a page at a time. */
+  readSession(orgId: string, agentId: string, runId: string, opts?: { offset?: number; limit?: number }): SessionTranscript;
+  /** The agent's most recent runs, newest first. */
+  sessionTimeline(orgId: string, agentId: string, limit?: number): Array<{ runId: string; issueId: string | null; summary: string | null; createdAt: number; status: string; outcome: string | null }>;
 
-  /** Post-run reflection on the utility model: grade, extract memories, skill check. */
-  reflect(orgId: string, runId: string): Promise<ReflectionResult>;
-  /** Nightly "dream": dedupe/compress, rewrite MEMORY.md under budget, promote recurring procedures to skill drafts, decay unused. */
-  consolidate(orgId: string, agentId: string): Promise<{ merged: number; decayed: number; promotedToSkillDrafts: number; profileTokens: number }>;
+  /** Post-run reflection on the utility model: grade, extract memories, skill curation (`skillIds`: the skills the run loaded). */
+  reflect(orgId: string, runId: string, opts?: { skillIds?: string[] }): Promise<ReflectionResult>;
+  /**
+   * After a reviewer edited or rejected a run's work (and its skill usages were re-graded): let the
+   * agent revise the skills that run used. Null when the run had no correction to learn from.
+   */
+  curateAfterReview?(orgId: string, runId: string): Promise<ReflectionResult['skillCandidate']>;
+  /** Nightly "dream": dedupe, let the curator turn recurring procedures into skills, re-rank idle memories (never forgotten), rebuild the MEMORY.md snapshot. */
+  consolidate(orgId: string, agentId: string): Promise<{ merged: number; decayed: number; promotedToSkillDrafts: number; profileTokens: number; sharedLessons?: number }>;
   scorecard(orgId: string, agentId: string, opts?: { days?: number }): AgentScorecard;
   snapshotScorecards(orgId: string): Scorecard[];
   /** Weekly review: each dept lead's scorecards → proposals filed as issues for the owner. Returns created issue ids. */
@@ -261,7 +326,7 @@ export interface MemoryService {
   /**
    * A review verdict landed on an issue: re-grade the run that produced the reviewed work
    * (review outcome, success), refresh its episodic memory, store the reviewer's correction as a
-   * lesson and re-run the skill check. Idempotent — null when nothing changed.
+   * lesson. Idempotent — null when nothing changed.
    */
   applyReview?(orgId: string, issueId: string): Promise<ReviewRegrade | null>;
   /** Which embedder backs semantic search right now (and why). */
@@ -315,15 +380,34 @@ export interface ConnectorTemplate {
   name: string;
   description: string;
   kind: ConnectorKind;
-  category: 'toolkit' | 'automation' | 'memory' | 'dev' | 'productivity' | 'comms' | 'payments' | 'other';
+  category: ConnectorCategory;
   config: Record<string, unknown>;
   /** Names of secrets the user must supply (stored via SecretStore under the connector's authRef). */
   requiredSecrets: string[];
+  /** Secrets the owner may add but need not (e.g. an OAuth app's client secret). */
+  optionalSecrets?: string[];
+  /** Plain-language label, hint and "get one here" link per required or optional secret, keyed by secret name. */
+  secretHelp?: Record<string, ConnectorSecretHelp>;
+  /** Who maintains the MCP server: the vendor itself, or a widely used community project. */
+  maintainer?: 'official' | 'community';
+  /** Shown first in the catalog. */
+  featured?: boolean;
   /** Suggested per-tool policies (e.g. send → ask). */
   suggestedPolicies?: Record<string, ToolPolicy>;
   docsUrl?: string;
   /** Account-specific, non-secret settings the user supplies at install (and can edit later), e.g. an Arcade gateway slug. */
   configFields?: ConnectorConfigField[];
+}
+
+export type ConnectorCategory =
+  | 'toolkit' | 'automation' | 'dev' | 'cloud' | 'data' | 'observability' | 'search' | 'ai'
+  | 'productivity' | 'design' | 'comms' | 'support' | 'sales' | 'payments' | 'memory' | 'other';
+
+export interface ConnectorSecretHelp {
+  label: string;
+  help?: string;
+  /** Where the owner creates the credential. */
+  url?: string;
 }
 
 export interface ConnectorConfigField {
@@ -371,6 +455,12 @@ export interface ConnectorGateway {
   discoverTools(orgId: string, connectorId: string): Promise<Array<ToolDef & { quarantined: boolean }>>;
   /** Re-trust a tool whose upstream schema changed. */
   retrustTool(orgId: string, connectorId: string, toolName: string, actor: Actor): void;
+  /** OAuth sign-in for remote MCP servers that use it: start returns the vendor's authorization page. */
+  oauthStart(orgId: string, connectorId: string, redirectUri: string, actor: Actor): Promise<{ authorizationUrl: string }>;
+  /** Finish a sign-in from the vendor's redirect (`state` identifies it; no owner session is needed). */
+  oauthFinish(state: string, code: string): Promise<{ orgId: string; connectorId: string; name: string }>;
+  oauthStatus(orgId: string, connectorId: string): Promise<{ signedIn: boolean; expiresAt: number | null; refreshable: boolean }>;
+  oauthSignOut(orgId: string, connectorId: string, actor: Actor): Promise<void>;
 
   registerBuiltin(provider: BuiltinToolProvider): void;
   /**
@@ -429,6 +519,12 @@ export interface BrowserService {
   }): Promise<{ input: (event: BrowserInputEvent) => Promise<void>; detach: () => Promise<void> }>;
   /** Human clicks "Hand back": cookies persist in the profile, agent input unlocks, run resumes. */
   handBack(sessionId: string, viewerId: string): Promise<void>;
+  /** Browsers agents have open right now, for the owner to watch or take over. */
+  liveBrowsers?(orgId: string): Array<{ runId: string; agentId: string; url: string; takeover: string | null }>;
+  /** Owner-initiated: a view-only live stream of a running agent's browser (any number of watchers). */
+  watch?(orgId: string, runId: string, io: { sendFrame: (jpegBase64: string, meta: { width: number; height: number; url: string; title: string }) => void }): Promise<() => Promise<void>>;
+  /** Owner-initiated takeover of a running agent's browser: returns a single-use link for the owner's device. */
+  ownerTakeover?(orgId: string, runId: string, actor: Actor): Promise<{ session: BrowserSession; shareUrl: string; token: string }>;
   /** Release the run's profile lease and close its context. */
   endRun(runId: string): Promise<void>;
   /** Release leases held by runs that are no longer alive (crash recovery). */
@@ -450,10 +546,15 @@ export interface BrowserProfileSettings {
   onePasswordVaults: string[];
 }
 
+/**
+ * `mods` is the viewer's actual modifier state at the event (CDP bits: Alt=1, Ctrl=2, Meta/Command=4, Shift=8).
+ * When present it replaces the tally kept from key events, so a key-up the viewer never saw (focus moved,
+ * Cmd+Tab) cannot leave a modifier held in the remote browser.
+ */
 export type BrowserInputEvent =
-  | { type: 'mouse'; action: 'move' | 'down' | 'up' | 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle' }
-  | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number }
-  | { type: 'key'; action: 'down' | 'up' | 'press'; key: string }
+  | { type: 'mouse'; action: 'move' | 'down' | 'up' | 'click'; x: number; y: number; button?: 'left' | 'right' | 'middle'; mods?: number }
+  | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; mods?: number }
+  | { type: 'key'; action: 'down' | 'up' | 'press'; key: string; mods?: number }
   | { type: 'text'; text: string }
   | { type: 'navigate'; url: string };
 
@@ -508,10 +609,15 @@ export interface RuntimeService extends RunControl {
   syncSchedules(): void;
   status(): { running: number; queued: number; perOrg: Record<string, number>; perProvider: Record<string, number>; uptimeMs: number };
   /** One-shot chat turn with an agent outside the issue loop (messaging gateways / UI). */
-  chat(orgId: string, agentId: string, message: string, opts?: { issueId?: string | null; history?: boolean }): Promise<{ reply: string; runId: string; messageId?: string }>;
+  chat(
+    orgId: string, agentId: string, message: string,
+    opts?: { issueId?: string | null; history?: boolean; attachments?: ChatMessage['attachments'] },
+  ): Promise<{ reply: string; runId: string; messageId?: string }>;
   /** `history: true` chat turns with an agent, oldest first (the newest `limit`, optionally before a timestamp). */
   chatHistory(orgId: string, agentId: string, opts?: { limit?: number; before?: number }): ChatMessage[];
   clearChat(orgId: string, agentId: string): void;
+  /** One stored chat message of the organization, or null. */
+  findChatMessage?(orgId: string, id: string): ChatMessage | null;
 }
 
 /** What a run worker (child process) needs to execute one adapter run. Serializable. */

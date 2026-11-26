@@ -9,7 +9,7 @@ import { ago, clip, percent } from '../output.js';
 import { resolveAgent, resolveDept, resolveSkill } from '../resolve.js';
 
 const SCOPES = ['global', 'org', 'dept', 'agent'] as const;
-const STATUSES = ['draft', 'active', 'deprecated', 'quarantined'] as const;
+const STATUSES = ['draft', 'active', 'quarantined'] as const;
 
 /** `--scope dept|agent` needs to know which department or agent. */
 async function scopeTarget(ctx: Ctx, org: string, scope: Skill['scope'], opts: Opts): Promise<string | undefined> {
@@ -178,13 +178,23 @@ export function skillCommands(program: Command, deps: CliDeps): void {
 
   skills
     .command('activate <skill>')
-    .description('make a draft skill active (runs the scan and eval gate)')
+    .description('make a draft skill active now (runs the scan and eval gate; agents\' skills normally go live on their own)')
     .option('--force', 'skip the eval gate')
     .action(action(deps, async (ctx, args, opts) => {
       const o = await ctx.org();
       const sk = await resolveSkill(ctx, o, arg(args, 0, 'skill'));
       const r = await ctx.client().activateSkill(o, sk.id, flag(opts, 'force') ? { force: true } : {});
       ctx.emit(r, () => ctx.ok(`${r.name} v${r.version} is ${r.status}`));
+    }));
+
+  skills
+    .command('delete <skill>')
+    .description('delete a skill for good (its folder is removed in a git commit; history keeps the content)')
+    .action(action(deps, async (ctx, args) => {
+      const o = await ctx.org();
+      const sk = await resolveSkill(ctx, o, arg(args, 0, 'skill'));
+      const r = await ctx.client().deleteSkill(o, sk.id);
+      ctx.emit(r, () => ctx.ok(`deleted ${sk.name} (${sk.scope} scope)`));
     }));
 
   skills
@@ -199,6 +209,34 @@ export function skillCommands(program: Command, deps: CliDeps): void {
       ctx.emit(r, () => {
         if (r.skill) ctx.ok(`${r.skill.name} promoted to ${r.skill.scope} scope`);
         else if (r.approval) ctx.line(`queued for approval: ${r.approval.title}\n  decide with: conductor approvals approve ${r.approval.id}`);
+      });
+    }));
+
+  skills
+    .command('consolidate')
+    .description('fold agents\' own skills into meaningful, repeatable procedures: merge overlaps, rename id-named skills, retire one-off write-ups')
+    .option('--agent <agent>', 'only this agent (default: every agent)')
+    .option('--dry-run', 'show the plan without changing anything')
+    .action(action(deps, async (ctx, _args, opts) => {
+      const o = await ctx.org();
+      const agentId = str(opts, 'agent') ? (await resolveAgent(ctx, o, str(opts, 'agent')!)).id : undefined;
+      const dryRun = flag(opts, 'dryRun') || undefined;
+      // One request per agent: a whole org's model-written merges can outlast an HTTP response timeout.
+      const ids = agentId ? [agentId] : (await ctx.client().listAgents(o)).map((a) => a.id);
+      const parts = [];
+      for (const id of ids) parts.push(await ctx.client().consolidateSkills(o, compact({ agentId: id, dryRun })));
+      const r = { dryRun: !!dryRun, offline: parts.length > 0 && parts.every((p) => p.offline), agents: parts.flatMap((p) => p.agents) };
+      ctx.emit(r, () => {
+        if (r.offline) ctx.line(ctx.style.dim('no utility model answered: only the deterministic rules (duplicates, unused id-named drafts) were applied'));
+        for (const a of r.agents) {
+          if (a.before === 0) continue;
+          ctx.line(`${ctx.style.bold(a.agentName)}: ${a.before} → ${a.after} skills${r.dryRun ? ' (plan)' : ''}`);
+          for (const m of a.merged) ctx.line(`  merge   ${m.from.join(', ')} → ${m.into}${m.reason ? ctx.style.dim(`  (${clip(m.reason, 90)})`) : ''}`);
+          for (const n of a.renamed) ctx.line(`  rename  ${n.from} → ${n.to}`);
+          for (const t of a.retired) ctx.line(`  retire  ${t.name}${ctx.style.dim(`  (${clip(t.reason, 90)})`)}`);
+          for (const e of a.errors) ctx.line(ctx.style.red(`  error   ${e}`));
+        }
+        if (r.dryRun) ctx.line('apply with: conductor skills consolidate' + (agentId ? ` --agent ${str(opts, 'agent')}` : ''));
       });
     }));
 

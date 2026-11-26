@@ -47,7 +47,8 @@ const pct = (d: number): string => (Number.isFinite(d) ? `${d > 0 ? '+' : ''}${M
  *  - the same success rate with neither cost nor steps worse than the baseline beyond the noise
  *    margin — and, for a new skill, at least one of them better beyond it (a patch of a live
  *    skill only has to hold the line).
- * Anything else that is not an outright failure of the skill arm goes to human review.
+ * A lower success rate, or cost/steps worse beyond the margin, is a clear loss. Only "no measurable
+ * gain either way" is inconclusive (`needsReview`): the agent's own evaluation then decides.
  * Cost falls back to tokens when neither arm was metered (subscription runs cost $0).
  */
 export function compare(baseline: ArmSummary, withSkill: ArmSummary, opts: { mode?: CompareMode; margin?: number } = {}): Comparison {
@@ -64,11 +65,11 @@ export function compare(baseline: ArmSummary, withSkill: ArmSummary, opts: { mod
   if (!withSkill.success) return { passed: false, needsReview: false, score, reason: 'the with-skill arm did not succeed' };
   const rateLoss = withSkill.rate < baseline.rate - 1e-9;
   const rateGain = withSkill.rate > baseline.rate + 1e-9;
-  if (rateLoss) return { passed: false, needsReview: true, score, reason: `success rate fell from ${baseline.rate.toFixed(2)} to ${withSkill.rate.toFixed(2)}` };
+  if (rateLoss) return { passed: false, needsReview: false, score, reason: `success rate fell from ${baseline.rate.toFixed(2)} to ${withSkill.rate.toFixed(2)}` };
   // Succeeding where the baseline does not is the gain; what a failing baseline spent is no yardstick for cost.
   if (rateGain) return { passed: true, needsReview: false, score, reason: `success rate rose from ${baseline.rate.toFixed(2)} to ${withSkill.rate.toFixed(2)}; ${measured}` };
   const worse = cost > margin || steps > margin;
-  if (worse) return { passed: false, needsReview: true, score, reason: `costlier than the baseline beyond the noise margin: ${measured}` };
+  if (worse) return { passed: false, needsReview: false, score, reason: `costlier than the baseline beyond the noise margin: ${measured}` };
   const better = cost < -margin || steps < -margin;
   if (better || opts.mode === 'patch') return { passed: true, needsReview: false, score, reason: measured };
   return { passed: false, needsReview: true, score, reason: `no gain beyond the noise margin: ${measured}` };

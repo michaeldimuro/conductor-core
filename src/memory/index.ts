@@ -4,15 +4,17 @@ import type { MemoryService, SkillService } from '../contracts/services.js';
 import { Consolidator } from './consolidate.js';
 import { embedderStatusOf } from './embedder.js';
 import { getBackendConfig, setBackendConfig } from './external.js';
+import { History } from './history.js';
 import { MemoryIndex } from './indexes.js';
 import { Recall } from './recall.js';
+import { MemoryGraph } from './graph.js';
 import { Reflector } from './reflect.js';
 import { Scorecards } from './scorecard.js';
 import { MemoryStore } from './store.js';
 import { createMemoryToolProvider } from './tools.js';
 
 export interface MemoryOptionalDeps {
-  skills?: Pick<SkillService, 'manage' | 'list'>;
+  skills?: Pick<SkillService, 'manage' | 'list' | 'read'>;
   /** `updateIssue` lets reflection store the task type it classified on an untyped issue. */
   work?: Pick<WorkService, 'createIssue' | 'getIssue'> & Partial<Pick<WorkService, 'updateIssue'>>;
   org?: Pick<OrgService, 'listAgents' | 'listDepts' | 'leadOf'>;
@@ -27,6 +29,7 @@ export interface MemoryDeps extends MemoryOptionalDeps {
 export interface BindableMemoryService extends MemoryService {
   bind(deps: MemoryOptionalDeps): void;
   applyReview: NonNullable<MemoryService['applyReview']>;
+  curateAfterReview: NonNullable<MemoryService['curateAfterReview']>;
   embedderStatus: NonNullable<MemoryService['embedderStatus']>;
   getExternalBackend: NonNullable<MemoryService['getExternalBackend']>;
   setExternalBackend: NonNullable<MemoryService['setExternalBackend']>;
@@ -40,7 +43,9 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
   const optional: MemoryOptionalDeps = { skills: deps.skills, work: deps.work, org: deps.org };
   const index = new MemoryIndex(kernel, deps.embedder);
   const store = new MemoryStore(kernel, index, deps.utility);
-  const recall = new Recall(kernel, store);
+  const graph = new MemoryGraph(kernel);
+  const recall = new Recall(kernel, store, graph);
+  const history = new History(kernel);
   const reflector = new Reflector(kernel, store, deps.utility, () => optional.skills, () => optional.work);
   const consolidator = new Consolidator(kernel, store, recall, deps.utility, () => optional.skills);
   const cards = new Scorecards(kernel, store, deps.utility, () => optional);
@@ -63,7 +68,10 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
     getOwnerModel: (orgId) => recall.getOwnerModel(orgId),
     setOwnerModel: (orgId, content, actor) => recall.setOwnerModel(orgId, content, actor),
     searchSessions: (orgId, agentId, text, limit) => recall.searchSessions(orgId, agentId, text, limit),
-    reflect: (orgId, runId) => reflector.reflect(orgId, runId),
+    readSession: (orgId, agentId, runId, opts) => history.read(orgId, agentId, runId, opts),
+    sessionTimeline: (orgId, agentId, limit) => history.timeline(orgId, agentId, limit),
+    reflect: (orgId, runId, opts) => reflector.reflect(orgId, runId, opts),
+    curateAfterReview: (orgId, runId) => reflector.curateAfterReview(orgId, runId),
     consolidate: (orgId, agentId) => consolidator.consolidate(orgId, agentId),
     scorecard: (orgId, agentId, opts) => cards.scorecard(orgId, agentId, opts),
     snapshotScorecards: (orgId) => cards.snapshotScorecards(orgId),
@@ -74,7 +82,7 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
     getExternalBackend: async (orgId) => getBackendConfig(kernel, store.org(orgId).id),
     setExternalBackend: async (orgId, config, actor) => setBackendConfig(kernel, store.org(orgId).id, config, actor),
   };
-  const provider = createMemoryToolProvider(service, store);
+  const provider = createMemoryToolProvider(service, store, graph);
   return service;
 }
 

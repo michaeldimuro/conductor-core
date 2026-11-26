@@ -15,10 +15,8 @@ export const MERGE_THRESHOLD = 0.9;
 export const IDENTICAL_THRESHOLD = 0.985;
 /** Minimum similarity for two same-entity facts to be compared for contradiction. */
 export const CONFLICT_MIN_SIMILARITY = 0.3;
-/** Confidence below this lands in the review queue instead of memory. */
-export const REVIEW_CONFIDENCE = 0.5;
 /** Token budget of the always-on profile (role card + MEMORY.md). */
-export const PROFILE_TOKEN_BUDGET = 2000;
+export const PROFILE_TOKEN_BUDGET = 3000;
 
 /** Exponential decay on `last_used_at ?? created_at`; pinned memories never decay. */
 export function recencyDecay(memory: Pick<Memory, 'pinned' | 'lastUsedAt' | 'createdAt'>, now: number): number {

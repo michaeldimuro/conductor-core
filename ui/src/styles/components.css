@@ -242,3 +242,6 @@ details[open] > summary { margin-bottom: 10px; }
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px;
   background: var(--warn); color: var(--accent-ink); font: 600 11.5px/1 var(--font-body, inherit);
 }
+/* Routines page */
+.routine-meta { display: grid; gap: 4px; min-width: 0; }
+.routine-prompt { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

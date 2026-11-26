@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import { createTestKernel, type TestKernel } from '../helpers/kernel.js';
 import { createGovernance } from '../../src/governance/index.js';
 import { createOrgService } from '../../src/org/index.js';
-import { createWorkService } from '../../src/work/index.js';
+import { createRoutineService, createWorkService, type RoutineService } from '../../src/work/index.js';
 import { createRuntime, InProcessSupervisor, type Runtime } from '../../src/runtime/index.js';
 import type { AdapterRegistry, AgentAdapter, ResolvedSkillRef, RunContext, RunEvent, RunResult } from '../../src/contracts/adapter.js';
 import type { MemoryService, SkillService, ConnectorGateway, Governance, WorkerJob } from '../../src/contracts/services.js';
@@ -18,6 +18,7 @@ export interface Harness {
   governance: Governance;
   org: OrgService;
   work: WorkService;
+  routines: RoutineService;
   runtime: Runtime;
   memory: { recall: ReturnType<typeof vi.fn>; reflect: ReturnType<typeof vi.fn>; consolidate: ReturnType<typeof vi.fn> };
   skills: { recordUsage: ReturnType<typeof vi.fn> };
@@ -46,8 +47,9 @@ export async function createHarness(opts: { runtime?: RuntimeOptions; resume?: b
   const governance = createGovernance(k);
   const org = createOrgService(k, { approvals: governance.approvals });
   const work = createWorkService(k, { org });
+  const routines = createRoutineService(k, org);
 
-  const h = { k, governance, org, work, calls: [] as RunContext[] } as unknown as Harness;
+  const h = { k, governance, org, work, routines, calls: [] as RunContext[] } as unknown as Harness;
   h.script = () => {};
   h.skillRefs = [];
   h.skillRows = new Map();
@@ -77,7 +79,7 @@ export async function createHarness(opts: { runtime?: RuntimeOptions; resume?: b
 
   h.memory = {
     recall: vi.fn(async () => ({ profile: '', ownerModel: '', memories: [] })),
-    reflect: vi.fn(async () => ({ grade: { issueClosed: true, reviewOutcome: null, costVsMedian: null, success: true }, memoriesWritten: [], memoriesQueued: [], skillCandidate: null, summary: '' })),
+    reflect: vi.fn(async () => ({ grade: { issueClosed: true, reviewOutcome: null, costVsMedian: null, success: true }, memoriesWritten: [], skillCandidate: null, summary: '' })),
     consolidate: vi.fn(async () => ({ merged: 0, decayed: 0, promotedToSkillDrafts: 0, profileTokens: 0 })),
   };
   h.skills = { recordUsage: vi.fn(async () => {}) };
@@ -89,7 +91,7 @@ export async function createHarness(opts: { runtime?: RuntimeOptions; resume?: b
   const connectors = { snapshot: async () => [], endRun: async () => {} } as Pick<ConnectorGateway, 'snapshot' | 'endRun'>;
 
   h.runtime = createRuntime(k, {
-    org, work, governance, skills, memory: h.memory as unknown as MemoryService, connectors, registry,
+    org, work, routines, governance, skills, memory: h.memory as unknown as MemoryService, connectors, registry,
     baseUrl: () => 'http://127.0.0.1:7420',
     supervisor: new InProcessSupervisor(registry, chain, async (r, id) => r.get('fake')!.cancel(id)),
     options: { tickMs: 0, systemJobs: false, powerAssertion: false, ...opts.runtime },

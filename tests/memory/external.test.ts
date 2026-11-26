@@ -65,10 +65,9 @@ describe('external memory backends', () => {
 
     const m = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'procedural', content: 'Quarterly close checklist lives in the finance drive.', taskType: 'close' }, OWNER);
     const other = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'procedural', content: 'Rotate the on-call pager every Monday.' }, OWNER);
-    await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'semantic', content: 'Unsure rumour about a vendor.', confidence: 0.2 }, OWNER);
     await mem.write(org2.id, { scope: 'org', scopeId: org2.id, kind: 'procedural', content: 'Other org memory stays local.' }, OWNER);
 
-    // Only active memories of the enabled org are mirrored, with auth from the secret store.
+    // The enabled org's memories are mirrored, with auth from the secret store.
     expect(stored.size).toBe(2);
     const first = s.requests[0]!;
     expect(first.headers.authorization).toBe('Token m0-secret-value');

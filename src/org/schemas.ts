@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Cron } from 'croner';
-import { DEFAULT_GATED_ACTIONS } from '../contracts/types.js';
+import { DEFAULT_GATED_ACTIONS, RETIRED_GATED_ACTIONS } from '../contracts/types.js';
 import { invalid } from '../shared/errors.js';
 import { redact } from '../shared/util.js';
 
@@ -32,11 +32,12 @@ export const providerBindingSchema = bindingBase
   }, 'provider binding appears to contain a credential; store it in the secret store and pass authRef');
 
 const policiesSchema = z.strictObject({
-  approvalOverrides: z.partialRecord(z.enum(DEFAULT_GATED_ACTIONS), z.boolean()).optional(),
+  approvalOverrides: z.partialRecord(z.enum([...DEFAULT_GATED_ACTIONS, ...RETIRED_GATED_ACTIONS]), z.boolean()).optional(),
   extraGated: z.array(z.string().min(1).max(100)).max(100).optional(),
   approvalSpendThresholdUsd: z.number().finite().nonnegative().optional(),
   approvalExpiryHours: z.number().finite().min(0).max(8760).optional(),
   deptSkillPromotion: z.enum(['lead', 'auto']).optional(),
+  /** Retired (skill promotion is no longer owner-approved); accepted so older settings still validate. */
   ownerApprovesOrgSkillPromotion: z.boolean().optional(),
   networkAllowlist: z.array(z.string().min(1).max(300)).max(500).optional(),
   toolkitDefault: z.enum(['composio', 'arcade']).optional(),

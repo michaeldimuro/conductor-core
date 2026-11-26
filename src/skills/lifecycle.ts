@@ -62,7 +62,6 @@ export function rollback(ctx: SkillCtx, skillId: string, toVersion: number, acto
   return ctx.git.exclusive(async () => {
     const skill = ctx.store.get(skillId);
     ctx.store.assertCanEdit(skill, actor);
-    if (actor.kind === 'agent' && skill.status === 'quarantined') throw forbidden('a quarantined skill can only be changed by a human');
     return restoreVersion(ctx, skill, toVersion, actor, { change: 'rollback', message: `rollback ${skill.name} to v${toVersion}` });
   });
 }
@@ -79,14 +78,20 @@ export function driftOf(skill: Skill): { reason: 'content_drift' | 'pinned_hash_
 
 /**
  * draft → active. Gate: folder matches its hash, scan has no `block` finding,
- * and the current version's eval `passed`. A human may `force` past the scan
- * and the eval; a quarantined skill is only released by a human.
+ * and the current version's eval `passed`.
+ *  - `selfEvaluated`: the change was made by the agent's own evaluation of its work (memory of
+ *    past runs, the skills it had, what it did differently that worked). When the sandboxed replay
+ *    could not run or could not decide, that evaluation stands and the skill goes live; only a
+ *    replay that clearly lost keeps it out. Usage-based auto-revert is the safety net.
+ *  - `force` (humans only) skips the scan and the eval entirely.
+ * A quarantined skill is released by patching the flagged content out (or by force).
  * Callers must hold `git.exclusive`.
  */
-export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Actor, opts: { force?: boolean } = {}): Promise<Skill> {
+export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Actor, opts: { force?: boolean; selfEvaluated?: boolean } = {}): Promise<Skill> {
   let skill = ctx.store.get(skillId);
   ctx.store.assertCanEdit(skill, actor);
   const force = opts.force === true;
+  const selfEvaluated = opts.selfEvaluated === true;
   if (force && actor.kind !== 'human') throw forbidden('only a human can force-activate a skill');
   if (skill.status === 'active') {
     // Nothing to do — unless a patch is waiting: then this activates the candidate version.
@@ -95,13 +100,15 @@ export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Acto
     if (!force) {
       const ev = candidate.eval;
       const details = { skillId, candidateVersion: candidate.version };
-      if (!ev) throw policyDenied('the candidate version has not been evaluated; run evaluate first (or force-activate as the owner)', details);
-      if (ev.needsReview) throw policyDenied('the candidate\'s evaluation was inconclusive and needs human review (the owner can force-activate)', { ...details, score: ev.score, needsReview: true });
-      if (!ev.passed) throw policyDenied('the candidate did not hold up against the live version in its evaluation', { ...details, score: ev.score });
+      if (ev && !ev.passed && !ev.needsReview) throw policyDenied('the candidate did not hold up against the live version in its evaluation', { ...details, score: ev.score });
+      if (!selfEvaluated) {
+        if (!ev) throw policyDenied('the candidate version has not been evaluated; run evaluate first', details);
+        if (ev.needsReview) throw policyDenied('the candidate\'s evaluation was inconclusive', { ...details, score: ev.score, needsReview: true });
+      }
     }
     return ctx.writer.promoteCandidate(skill, candidate, actor, { force });
   }
-  if (skill.status === 'quarantined' && !force) throw policyDenied('skill is quarantined: a human must edit or force-activate it', { skillId });
+  if (skill.status === 'quarantined' && !force) throw policyDenied('skill is quarantined: patch the flagged content out of it first', { skillId });
 
   const drift = driftOf(skill);
   if (drift) {
@@ -136,21 +143,32 @@ export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Acto
 
   if (!force) {
     const ev = ctx.store.version(skill.id, skill.version)?.eval;
-    if (!ev) throw policyDenied('skill has not been evaluated; run evaluate first (or force-activate as the owner)', { skillId });
-    if (ev.needsReview) throw policyDenied('skill evaluation was inconclusive and needs human review (the owner can force-activate)', { skillId, score: ev.score, needsReview: true });
-    if (!ev.passed) throw policyDenied('skill did not beat the baseline in its evaluation', { skillId, score: ev.score });
+    if (ev && !ev.passed && !ev.needsReview) throw policyDenied('skill did not beat the baseline in its evaluation', { skillId, score: ev.score });
+    if (!selfEvaluated) {
+      if (!ev) throw policyDenied('skill has not been evaluated; run evaluate first', { skillId });
+      if (ev.needsReview) throw policyDenied('skill evaluation was inconclusive', { skillId, score: ev.score, needsReview: true });
+    }
   }
-  return ctx.writer.changeStatus(skill, 'active', actor, force ? 'force_activated' : 'activated', { forced: force });
+  const reason = force ? 'force_activated' : selfEvaluated && !ctx.store.version(skill.id, skill.version)?.eval?.passed ? 'self_evaluated' : 'activated';
+  return ctx.writer.changeStatus(skill, 'active', actor, reason, { forced: force });
 }
 
 export async function setStatus(ctx: SkillCtx, skillId: string, status: SkillStatus, actor: Actor): Promise<Skill> {
-  if (!['draft', 'active', 'deprecated', 'quarantined'].includes(status)) throw invalid(`unknown skill status: ${String(status)}`);
+  if (!['draft', 'active', 'quarantined'].includes(status)) throw invalid(`unknown skill status: ${String(status)}`);
   return ctx.git.exclusive(async () => {
     const skill = ctx.store.get(skillId);
     ctx.store.assertCanEdit(skill, actor);
     if (skill.status === status) return skill;
     if (status === 'active') return activateLocked(ctx, skillId, actor);
-    if (actor.kind === 'agent' && skill.status === 'quarantined') throw forbidden('a quarantined skill can only be released by a human');
     return ctx.writer.changeStatus(skill, status, actor, `status set to ${status}`);
+  });
+}
+
+/** Delete a skill for good (folder, git commit, rows). Returns the row as it was. */
+export async function deleteSkill(ctx: SkillCtx, skillId: string, actor: Actor, reason?: string): Promise<Skill> {
+  return ctx.git.exclusive(async () => {
+    const skill = ctx.store.get(skillId);
+    ctx.store.assertCanEdit(skill, actor);
+    return ctx.writer.remove(skill, actor, reason?.trim() || `deleted by ${actor.kind}`);
   });
 }

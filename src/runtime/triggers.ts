@@ -1,5 +1,6 @@
-import { and, eq } from 'drizzle-orm';
-import { comments } from '../db/schema/index.js';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { comments, issues } from '../db/schema/index.js';
+import { BLOCKERS_DONE_SQL } from '../work/issues.js';
 import type { Kernel } from '../contracts/kernel.js';
 import { SYSTEM } from '../contracts/types.js';
 import type { RunExecutor } from './executor.js';
@@ -86,9 +87,26 @@ export function wireTriggers(k: Kernel, d: RuntimeDeps, s: Scheduler, executor: 
     d.work.addComment(orgId, parent.id, { body: 'All child issues are finished. Ready to integrate and close.' }, SYSTEM);
     if (parent.assigneeAgentId) s.wake(orgId, parent.assigneeAgentId, { trigger: 'assignment', issueId: parent.id, triggerNote: 'All child issues of your issue are finished.' });
   };
-  on('issue.done', (e) => unpark(e.orgId, e.issueId));
+  // A blocker closed → wake the assignee of every dependent whose blockers are now all closed, so it starts at once.
+  const releaseDependents = (orgId: string, issueId: string) => {
+    const ready = k.db.select({ id: issues.id, assignee: issues.assigneeAgentId, number: issues.number }).from(issues)
+      .where(and(
+        eq(issues.orgId, orgId),
+        inArray(issues.status, ['backlog', 'todo']),
+        sql`EXISTS (SELECT 1 FROM json_each(${issues.blockedBy}) WHERE value = ${issueId})`,
+        sql.raw(BLOCKERS_DONE_SQL),
+      )).all();
+    for (const r of ready) {
+      if (r.assignee) s.wake(orgId, r.assignee, { trigger: 'assignment', issueId: r.id, triggerNote: 'Everything your issue was waiting on is finished: it can start now.' });
+    }
+  };
+  const closed = (orgId: string, issueId: string) => {
+    unpark(orgId, issueId);
+    releaseDependents(orgId, issueId);
+  };
+  on('issue.done', (e) => closed(e.orgId, e.issueId));
   on('issue.updated', (e) => {
-    if (e.status === 'cancelled') unpark(e.orgId, e.issueId);
+    if (e.status === 'cancelled') closed(e.orgId, e.issueId);
   });
 
   // Kill switches and pauses end in-flight runs cleanly.

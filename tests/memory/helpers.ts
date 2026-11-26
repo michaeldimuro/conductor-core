@@ -8,11 +8,13 @@ import type { SkillManageInput, SkillService } from '../../src/contracts/service
 import { issues, runEvents, runs } from '../../src/db/schema/index.js';
 import { newId } from '../../src/shared/ids.js';
 import { createMemoryService, createUtilityModel, LocalHashEmbedder, type BindableMemoryService, type MemoryOptionalDeps } from '../../src/memory/index.js';
+import { offlineComplete } from '../../src/memory/offline.js';
+import type { UtilityModel } from '../../src/contracts/kernel.js';
 
 export const DAY = 86_400_000;
 
-export function makeService(k: TestKernel, deps: MemoryOptionalDeps = {}): BindableMemoryService {
-  return createMemoryService(k, { utility: createUtilityModel(k), embedder: new LocalHashEmbedder(), ...deps });
+export function makeService(k: TestKernel, deps: MemoryOptionalDeps = {}, utility?: UtilityModel): BindableMemoryService {
+  return createMemoryService(k, { utility: utility ?? createUtilityModel(k), embedder: new LocalHashEmbedder(), ...deps });
 }
 
 let issueNumber = 0;
@@ -41,14 +43,43 @@ export const say = (text: string): RunEvent => ({ type: 'text', text });
 /** London-style fake of the skills collaborator. */
 export function fakeSkills(existing: string[] = []) {
   const created: Array<{ ctx: { orgId: string; agentId: string; runId?: string }; input: SkillManageInput }> = [];
-  const names = new Set(existing);
+  const rows = new Map<string, Skill>();
+  const bodies = new Map<string, string>();
+  const add = (name: string, status: Skill['status'] = 'active'): Skill => {
+    const row = { id: `skl_${name}`, name, status, description: `${name} procedure`, version: 1, useCount: 0, successCount: 0 } as unknown as Skill;
+    rows.set(name, row);
+    return row;
+  };
+  for (const name of existing) add(name);
   const manage = vi.fn(async (ctx: { orgId: string; agentId: string; runId?: string; issueId?: string | null }, input: SkillManageInput) => {
     created.push({ ctx, input });
-    names.add(input.name);
-    return { id: newId('skill'), name: input.name, status: 'draft' } as unknown as Skill;
+    const row = rows.get(input.name) ?? add(input.name, 'draft');
+    if (input.body) bodies.set(input.name, input.body);
+    return row;
   });
-  const list = vi.fn((_filter: Parameters<SkillService['list']>[0]) => [...names].map((name) => ({ name }) as unknown as Skill));
-  return { manage, list, created };
+  const list = vi.fn((_filter: Parameters<SkillService['list']>[0]) => [...rows.values()]);
+  const read = vi.fn((skillId: string) => {
+    const skill = [...rows.values()].find((r) => r.id === skillId);
+    if (!skill) throw new Error(`no skill ${skillId}`);
+    return { skill, body: bodies.get(skill.name) ?? `# ${skill.name}\n\n## Steps\n1. Open the report page.\n2. Download the CSV.`, files: [] };
+  });
+  return { manage, list, read, created, skill: (name: string): Skill => rows.get(name) ?? add(name) };
+}
+
+/** A utility model that answers the skill curator with `answer` and everything else like the offline heuristics. */
+export function curatorModel(answer: unknown | ((prompt: string) => unknown)): UtilityModel & { prompts: string[] } {
+  const prompts: string[] = [];
+  return {
+    prompts,
+    async complete(req) {
+      if (/<task>\s*skill_curate\s*<\/task>/.test(req.prompt)) {
+        prompts.push(req.prompt);
+        const json = typeof answer === 'function' ? (answer as (p: string) => unknown)(req.prompt) : answer;
+        return { text: JSON.stringify(json), json, tokensIn: 10, tokensOut: 10, costUsd: 0, offline: false };
+      }
+      return offlineComplete(req);
+    },
+  };
 }
 
 export interface MockServer {

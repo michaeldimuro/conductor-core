@@ -90,6 +90,8 @@ export function sweepStaleWork(k: Kernel, d: RuntimeDeps, wake: WakeFn, now = k.
   function sweepIssue(issue: typeof issues.$inferSelect): void {
     if (issue.checkoutLock) return; // a run is on it right now
     if (issue.status === 'blocked') return sweepWait(issue);
+    // Waiting on unfinished blocker issues is not idleness: those blockers are swept themselves.
+    if (issue.status === 'todo' && issue.blockedBy.length > 0 && hasOpenBlockers(issue)) return;
     const review = issue.status === 'in_review';
     if (review && !issue.reviewerAgentId) return; // the owner's review: Needs you
     chase(issue, review ? issue.reviewerAgentId : issue.assigneeAgentId, review
@@ -144,6 +146,12 @@ export function sweepStaleWork(k: Kernel, d: RuntimeDeps, wake: WakeFn, now = k.
   }
 
   /** Idle work: nudge whoever acts next once, then move it up the reporting line. */
+  function hasOpenBlockers(issue: typeof issues.$inferSelect): boolean {
+    return k.db.select({ id: issues.id }).from(issues)
+      .where(and(eq(issues.orgId, issue.orgId), inArray(issues.id, issue.blockedBy), inArray(issues.status, ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'])))
+      .limit(1).all().length > 0;
+  }
+
   function chase(issue: typeof issues.$inferSelect, actorId: string | null, ask: string): void {
     const review = issue.status === 'in_review';
 

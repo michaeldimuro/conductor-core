@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import type { Kernel } from '../contracts/kernel.js';
 import type { EvalRunner, RuntimeService } from '../contracts/services.js';
 import type { RunEvent } from '../contracts/adapter.js';
@@ -6,6 +7,8 @@ import type { Run } from '../contracts/rows.js';
 import { SYSTEM } from '../contracts/types.js';
 import type { JobKind } from '../db/schema/index.js';
 import { ConductorError, notFound } from '../shared/errors.js';
+import { newId } from '../shared/ids.js';
+import { storeChatAttachments } from '../work/artifacts.js';
 import { JobQueue } from './jobs.js';
 import { RunJournal } from './journal.js';
 import { ChatHistory } from './chat-history.js';
@@ -49,11 +52,15 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   const unsubs: Array<() => void> = [];
 
   const systemJobs = registerSystemJobs(k, d, scheduler);
+  /** A chat turn this long was a procedure, not a question. */
+  const CHAT_REFLECT_MIN_STEPS = 5;
 
-  // Step 8 — Reflect: queued after every real loop run.
+  // Step 8 — Reflect: queued after every real loop run, and after a chat run that did real work
+  // (the operator walking an agent through a procedure is exactly what a skill should capture).
   executor.onFinished = (run: Run, mode) => {
     power.set(executor.active.size > 0);
-    if (mode !== 'loop' || run.outcome === 'no_work' || run.outcome === 'crashed') return;
+    if (run.outcome === 'no_work' || run.outcome === 'crashed') return;
+    if (mode !== 'loop' && !(mode === 'chat' && (run.steps ?? 0) >= CHAT_REFLECT_MIN_STEPS)) return;
     const skillIds = usedSkillIds(run);
     queue.enqueue({ kind: 'reflect', orgId: run.orgId, agentId: run.agentId, payload: { runId: run.id, skillIds }, dedupeKey: `reflect:${run.id}`, maxAttempts: 2 });
   };
@@ -192,10 +199,19 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
       // The UI conversation: keep both sides and replay the recent turns into the next one.
       const agent = d.org.getAgent(orgId, agentId);
       const prior = history.list(orgId, agentId, { limit: 40 });
-      const mine = history.append(orgId, agentId, { role: 'user', body: message });
+      // Attached files are copied into the artifact store under the message's id, where the agent can open them.
+      const id = newId('chatMessage');
+      const stored = storeChatAttachments(k.paths, d.org.getOrg(orgId).slug, id, opts.attachments ?? []);
+      let mine;
+      try {
+        mine = history.append(orgId, agentId, { id, role: 'user', body: message, attachments: stored.attachments });
+      } catch (err) {
+        stored.discard();
+        throw err;
+      }
       k.bus.emit('chat.message', { orgId, agentId, messageId: mine.id, role: 'user' });
       try {
-        const res = await chatTurn(orgId, agentId, history.prompt(prior, message, agent.name), message, opts.issueId ?? null);
+        const res = await chatTurn(orgId, agentId, history.prompt(prior, message, agent.name, mine.attachments), message, opts.issueId ?? null);
         const reply = history.append(orgId, agentId, { role: 'agent', body: res.reply, runId: res.runId });
         k.bus.emit('chat.message', { orgId, agentId, messageId: reply.id, role: 'agent' });
         return { ...res, messageId: reply.id };
@@ -212,9 +228,23 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
       return history.list(orgId, agentId, opts);
     },
 
+    findChatMessage(orgId, id) {
+      return history.get(orgId, id);
+    },
+
     clearChat(orgId, agentId) {
       d.org.getAgent(orgId, agentId);
+      const slug = d.org.getOrg(orgId).slug;
+      const withFiles = history.withAttachments(orgId, agentId);
       history.clear(orgId, agentId);
+      // The files the operator attached belong to the messages: they go with them.
+      for (const m of withFiles) {
+        try {
+          rmSync(k.paths.artifactDir(slug, m.id), { recursive: true, force: true });
+        } catch (err) {
+          k.log.warn({ err, orgId, messageId: m.id }, 'could not remove a chat attachment folder');
+        }
+      }
     },
 
     // ── RunControl ─────────────────────────────────────────────────────────

@@ -5,22 +5,21 @@ import type { WorkService } from '../contracts/org-work.js';
 import type { Issue, Memory, Run } from '../contracts/rows.js';
 import type { MemoryWriteInput, ReflectionResult, ReviewRegrade } from '../contracts/services.js';
 import type { Actor, RunGrade } from '../contracts/types.js';
-import { issues, memories, runEvents, runs, sessionSummaries } from '../db/schema/index.js';
+import { issues, memories, runEvents, runs, sessionSummaries, skillUsages } from '../db/schema/index.js';
 import { errorMessage, notFound } from '../shared/errors.js';
-import { slugify } from '../shared/ids.js';
 import { heuristicExtract, type ExtractedItem, type Extraction } from './heuristics.js';
 import { reviewNote, reviewOutcomeFor, reviewedRun } from './review.js';
-import { openSkillDraft, skillExists, type SkillDeps } from './skill-draft.js';
+import { curateSkill, type CurationDecision, type CurationSignal, type SkillDeps, COMPLEX_TASK_TOOL_CALLS } from './skill-curator.js';
 import type { MemoryStore } from './store.js';
 import { canonicalTaskType, heuristicTaskType, normalizeTaskType, taskTypeCluster } from './tasktype.js';
 import { fitTranscript, renderSteps, tag, toSteps, type TranscriptStep } from './transcript.js';
 
-/** "Solved after many steps" threshold. */
-export const MANY_STEPS = 15;
-/** "A procedure repeated 3+ times" threshold. */
+/** "A procedure repeated 3+ times": only then does a kind of task earn a skill of its own. */
 export const REPEAT_THRESHOLD = 3;
-
-export type SkillTrigger = 'human_correction' | 'failure_then_fix' | 'many_steps' | 'repeated_procedure';
+/** "Clearly fewer steps": at most this share of the agent's median for the kind of task. */
+export const EFFICIENT_SHARE = 0.75;
+/** How many earlier runs of the same kind the curator is shown. */
+const HISTORY_RUNS = 6;
 
 const itemSchema = z.object({
   content: z.string().trim().min(3).max(2000),
@@ -67,7 +66,7 @@ export class Reflector {
     private readonly work: () => ReflectWork | undefined = () => undefined,
   ) {}
 
-  async reflect(orgId: string, runId: string): Promise<ReflectionResult> {
+  async reflect(orgId: string, runId: string, opts: { skillIds?: string[] } = {}): Promise<ReflectionResult> {
     const { db, clock } = this.kernel;
     const run = db.select().from(runs).where(and(eq(runs.orgId, orgId), eq(runs.id, runId))).get();
     if (!run) throw notFound('run', runId);
@@ -93,11 +92,10 @@ export class Reflector {
       }
     }
     const written: string[] = [];
-    const queued: string[] = [];
     const save = async (input: MemoryWriteInput): Promise<void> => {
       try {
         const m = await this.store.write(orgId, { ...input, sourceRunId: runId, author: 'reflection' }, actor);
-        (m.status === 'review' ? queued : written).push(m.id);
+        written.push(m.id);
       } catch (e) {
         this.kernel.log.warn({ orgId, runId, err: errorMessage(e) }, 'reflection could not store a memory');
       }
@@ -110,9 +108,14 @@ export class Reflector {
       await save({ scope: 'agent', scopeId: agent.id, kind: 'lesson', content: l.content, entity: l.entity, taskType, confidence: l.confidence, importance: l.importance });
     }
     for (const p of extraction.preferences) {
-      // Owner preferences are org-wide; when the run read untrusted outside content they need a human look first.
-      const confidence = run.ingestedUntrusted ? Math.min(p.confidence, 0.45) : p.confidence;
-      await save({ scope: 'org', scopeId: orgId, kind: 'owner_model', content: p.content, entity: p.entity, confidence, importance: p.importance });
+      // Owner preferences are shared org-wide. When the run read untrusted outside content, the agent
+      // still remembers what it inferred — as its own, less certain belief about the owner — but it is
+      // never pushed onto every other agent (outside content must not be able to steer the whole org).
+      if (run.ingestedUntrusted) {
+        await save({ scope: 'agent', scopeId: agent.id, kind: 'semantic', content: p.content, entity: p.entity ?? 'owner', confidence: Math.min(p.confidence, 0.45), importance: p.importance });
+      } else {
+        await save({ scope: 'org', scopeId: orgId, kind: 'owner_model', content: p.content, entity: p.entity, confidence: p.confidence, importance: p.importance });
+      }
     }
 
     const summary = extraction.summary;
@@ -124,14 +127,14 @@ export class Reflector {
       .onConflictDoUpdate({ target: sessionSummaries.runId, set: { summary } })
       .run();
 
-    // 3. Skill check.
-    const skillCandidate = await this.skillCheck(orgId, run, issue, steps, extraction);
+    // 3. Skill curation: the agent weighs this run against its memory and skills.
+    const skillCandidate = await this.curate(orgId, run, issue, steps, extraction.lessons.map((l) => l.content), opts.skillIds ?? null);
 
     this.kernel.audit.record({
       orgId, actor, action: 'run.reflected', entityKind: 'run', entityId: runId, runId, issueId: run.issueId ?? undefined,
-      data: { grade, memoriesWritten: written.length, memoriesQueued: queued.length, skillCandidate },
+      data: { grade, memoriesWritten: written.length, skillCandidate },
     });
-    return { grade, memoriesWritten: written, memoriesQueued: queued, skillCandidate, summary };
+    return { grade, memoriesWritten: written, skillCandidate, summary };
   }
 
   /**
@@ -175,18 +178,9 @@ export class Reflector {
       }
     }
 
-    // "A correction from a human" is a skill-candidate trigger; only accepted-with-edits work is worth distilling.
-    let skillCandidate: ReflectionResult['skillCandidate'] = null;
-    if (grade.reviewOutcome === 'edited') {
-      const eventRows = db.select().from(runEvents).where(and(eq(runEvents.orgId, orgId), eq(runEvents.runId, run.id))).orderBy(asc(runEvents.seq)).all();
-      const steps = toSteps(eventRows.map((r) => (r.payload !== null && typeof r.payload === 'object' ? { type: r.type, ...(r.payload as object) } : { type: r.type })));
-      const lessons: ExtractedItem[] = note ? [{ content: `Reviewer correction: ${note.text}`, kind: 'lesson', entity: null, confidence: 0.85, importance: 0.7 }] : [];
-      skillCandidate = await this.skillCheck(orgId, run, issue, steps, { summary: session?.summary ?? '', facts: [], lessons, preferences: [] });
-    }
-
     this.kernel.audit.record({
       orgId, actor, action: 'run.regraded', entityKind: 'run', entityId: run.id, runId: run.id, issueId,
-      data: { grade, previous, lessonId, skillCandidate },
+      data: { grade, previous, lessonId },
     });
     return { runId: run.id, agentId: run.agentId, issueId, grade, previous };
   }
@@ -321,57 +315,113 @@ export class Reflector {
     }
   }
 
-  private trigger(run: Run, issue: Issue | null): SkillTrigger | null {
+  /**
+   * A reviewer corrected work: let the agent revise the skill(s) that run used, now that the review
+   * (and any auto-revert it caused) is in. Called by the runtime after the usages were re-graded.
+   */
+  async curateAfterReview(orgId: string, runId: string): Promise<ReflectionResult['skillCandidate']> {
     const { db } = this.kernel;
+    const run = db.select().from(runs).where(and(eq(runs.orgId, orgId), eq(runs.id, runId))).get();
+    if (!run) throw notFound('run', runId);
+    const issue = run.issueId ? (db.select().from(issues).where(and(eq(issues.orgId, orgId), eq(issues.id, run.issueId))).get() ?? null) : null;
+    if (!issue || (issue.reviewOutcome !== 'edited' && issue.reviewOutcome !== 'rejected')) return null;
+    const note = reviewNote(this.kernel, issue);
+    const result = await this.curate(orgId, run, issue, this.stepsOf(orgId, run.id), note ? [`Reviewer correction: ${note.text}`] : [], null, note?.text ?? null);
+    this.kernel.audit.record({ orgId, actor: { kind: 'system', id: 'reflection', runId }, action: 'skill.curated', entityKind: 'run', entityId: runId, runId, issueId: issue.id, data: { ...result, after: 'review' } });
+    return result;
+  }
+
+  private stepsOf(orgId: string, runId: string): TranscriptStep[] {
+    const rows = this.kernel.db.select().from(runEvents).where(and(eq(runEvents.orgId, orgId), eq(runEvents.runId, runId))).orderBy(asc(runEvents.seq)).all();
+    return toSteps(rows.map((r) => (r.payload !== null && typeof r.payload === 'object' ? { type: r.type, ...(r.payload as object) } : { type: r.type })));
+  }
+
+  /** Why this run is worth the curator's attention, and how often the agent has done this kind of work. */
+  private signals(run: Run, issue: Issue | null, usedSkillIds: string[]): { signals: CurationSignal[]; recurrence: number } {
+    const { db } = this.kernel;
+    const signals: CurationSignal[] = [];
     const succeeded = run.status === 'succeeded';
-    if (issue && (issue.reviewOutcome === 'edited' || issue.reviewOutcome === 'rejected')) return 'human_correction';
+    if (issue && (issue.reviewOutcome === 'edited' || issue.reviewOutcome === 'rejected')) signals.push('human_correction');
     if (succeeded && run.issueId) {
       const failedBefore = db
         .select({ id: runs.id })
         .from(runs)
         .where(and(eq(runs.orgId, run.orgId), eq(runs.issueId, run.issueId), eq(runs.status, 'failed'), ne(runs.id, run.id), lt(runs.createdAt, run.createdAt)))
         .get();
-      if (failedBefore) return 'failure_then_fix';
+      if (failedBefore) signals.push('failure_then_fix');
     }
-    if (succeeded && run.steps >= MANY_STEPS) return 'many_steps';
-    if (succeeded && issue?.taskType) {
+    if (succeeded) {
+      for (const skillId of usedSkillIds) {
+        const last = db
+          .select({ success: skillUsages.success })
+          .from(skillUsages)
+          .where(and(eq(skillUsages.orgId, run.orgId), eq(skillUsages.skillId, skillId), eq(skillUsages.agentId, run.agentId), ne(skillUsages.runId, run.id)))
+          .orderBy(desc(skillUsages.id))
+          .limit(1)
+          .get();
+        if (last?.success === false) {
+          signals.push('recovered');
+          break;
+        }
+      }
+    }
+    let recurrence = succeeded ? 1 : 0;
+    if (issue?.taskType) {
       const same = db
-        .select({ id: runs.id })
+        .select({ id: runs.id, steps: runs.steps })
         .from(runs)
         .innerJoin(issues, and(eq(issues.id, runs.issueId), eq(issues.orgId, runs.orgId)))
         // Near-duplicate spellings of the type count as the same procedure.
-        .where(and(eq(runs.orgId, run.orgId), eq(runs.agentId, run.agentId), eq(runs.status, 'succeeded'), inArray(issues.taskType, this.cluster(run.orgId, issue.taskType))))
+        .where(and(eq(runs.orgId, run.orgId), eq(runs.agentId, run.agentId), eq(runs.status, 'succeeded'), inArray(issues.taskType, this.cluster(run.orgId, issue.taskType)), ne(runs.id, run.id)))
         .all();
-      if (same.length >= REPEAT_THRESHOLD) return 'repeated_procedure';
+      recurrence = same.length + (succeeded ? 1 : 0);
+      if (recurrence >= REPEAT_THRESHOLD) signals.push('repeated_procedure');
+      const med = median(same.map((r) => r.steps));
+      if (succeeded && med !== null && same.length >= 2 && run.steps > 0 && run.steps <= med * EFFICIENT_SHARE) signals.push('more_efficient');
     }
-    return null;
+    return { signals, recurrence };
   }
 
-  private async skillCheck(orgId: string, run: Run, issue: Issue | null, steps: TranscriptStep[], extraction: Extraction): Promise<ReflectionResult['skillCandidate']> {
-    const trigger = this.trigger(run, issue);
-    if (!trigger) return null;
-    const suggestedName = slugify(issue?.taskType || issue?.title || `procedure-${run.id.slice(-8)}`);
+  /** The agent's memory of earlier runs of this kind: their episodic summaries, newest first. */
+  private history(orgId: string, run: Run, taskType: string | null): string[] {
+    if (!taskType) return [];
+    return this.kernel.db
+      .select({ content: memories.content })
+      .from(memories)
+      .where(and(
+        eq(memories.orgId, orgId), eq(memories.kind, 'episodic'), eq(memories.scope, 'agent'), eq(memories.scopeId, run.agentId),
+        inArray(memories.taskType, this.cluster(orgId, taskType)), ne(memories.status, 'forgotten'), sql`coalesce(${memories.sourceRunId}, '') != ${run.id}`,
+      ))
+      .orderBy(desc(memories.createdAt))
+      .limit(HISTORY_RUNS)
+      .all()
+      .map((m) => m.content.slice(0, 600));
+  }
+
+  private async curate(
+    orgId: string, run: Run, issue: Issue | null, steps: TranscriptStep[], lessons: string[], skillIds: string[] | null, review: string | null = null,
+  ): Promise<CurationDecision | null> {
     const skills = this.skills();
-    if (!skills) return { trigger, suggestedName };
-    try {
-      // "No skill created for it": an existing skill of that name means the procedure is already captured.
-      if (skillExists(skills, orgId, run.agentId, suggestedName)) return null;
-    } catch (e) {
-      this.kernel.log.warn({ orgId, err: errorMessage(e) }, 'could not list skills for the skill check');
-      return { trigger, suggestedName };
-    }
-    await openSkillDraft(this.kernel, this.utility, skills, {
+    if (!skills) return null;
+    const usedSkillIds = skillIds ?? this.kernel.db.select({ skillId: skillUsages.skillId }).from(skillUsages).where(and(eq(skillUsages.orgId, orgId), eq(skillUsages.runId, run.id))).all().map((r) => r.skillId);
+    const { signals, recurrence } = this.signals(run, issue, usedSkillIds);
+    if (run.status === 'succeeded' && steps.filter((s) => s.kind === 'tool_call').length >= COMPLEX_TASK_TOOL_CALLS) signals.push('complex_task');
+    if (signals.length === 0) return null;
+    return curateSkill(this.kernel, this.utility, skills, {
       orgId,
       agentId: run.agentId,
-      name: suggestedName,
-      title: issue?.title ?? suggestedName,
-      taskType: issue?.taskType ?? null,
-      trigger,
-      steps,
-      notes: extraction.lessons.map((l) => l.content).slice(0, 6),
       runId: run.id,
       issueId: run.issueId,
+      title: issue?.title ?? `run ${run.id}`,
+      taskType: issue?.taskType ?? null,
+      steps,
+      succeeded: run.status === 'succeeded',
+      signals,
+      recurrence,
+      usedSkillIds,
+      history: this.history(orgId, run, issue?.taskType ?? null),
+      lessons: lessons.slice(0, 8),
+      review,
     });
-    return { trigger, suggestedName };
   }
 }

@@ -61,6 +61,16 @@ describe('stale-work sweep', () => {
     r.k.dispose();
   });
 
+  it('leaves work alone while it only waits on unfinished blocker issues', () => {
+    r = rig();
+    const blocker = r.work.createIssue(r.acme.id, { title: 'Set up billing', assigneeAgentId: r.bea.id, status: 'todo' }, OWNER);
+    const dependent = r.work.createIssue(r.acme.id, { title: 'Launch paid plan', assigneeAgentId: r.ada.id, status: 'todo', blockedBy: [blocker.id] }, OWNER);
+    r.k.clock.advance(25 * HOUR);
+    const res = r.sweep();
+    expect(res.nudged).toEqual([blocker.id]); // the blocker is the idle one
+    expect(res.nudged).not.toContain(dependent.id);
+  });
+
   it('nudges the assignee once, then moves the work to its manager, then to the owner', () => {
     r = rig();
     const issue = r.work.createIssue(r.acme.id, { title: 'Write the launch post', assigneeAgentId: r.ada.id, status: 'todo' }, OWNER);

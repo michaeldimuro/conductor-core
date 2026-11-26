@@ -10,6 +10,7 @@ import { ago, dateTime, humanize } from '../lib/format.js';
 import { k, useAgents } from '../lib/org.js';
 import { invalidate, setQueryData, useQuery } from '../lib/query.js';
 import { toast } from '../lib/toast.js';
+import { signInWith } from './connectors.js';
 
 /** Cache key of the cross-org pending inbox (the Approvals page and the nav badge). */
 export const PENDING_KEY = 'approvals/pending';
@@ -87,6 +88,9 @@ export function ApprovalCard({ approval, org, onDecided, hideIssueLink }: {
           {pending && approval.expiresAt ? <span className="muted">expires {ago(approval.expiresAt)}</span> : null}
         </p>
         <h3 className="approval-title">{approval.title}</h3>
+        {pending && approval.kind === 'connector_auth' && typeof approval.payload.connectorId === 'string' ? (
+          <ConnectorSignIn orgId={approval.orgId} connectorId={approval.payload.connectorId} authUrl={typeof approval.payload.authUrl === 'string' ? approval.payload.authUrl : null} />
+        ) : null}
         <details open={pending && Object.keys(approval.payload).length <= 6}>
           <summary>What exactly is being asked</summary>
           <KeyValues data={approval.payload} />
@@ -212,5 +216,32 @@ export function PendingApprovals({ org, issueId, referencedIds }: { org: Organiz
         {list.map((a) => <ApprovalCard key={a.id} approval={a} org={org} hideIssueLink={a.issueId === issueId} />)}
       </ul>
     </Panel>
+  );
+}
+
+/**
+ * Sign in for a connector an agent could not use. Conductor's own OAuth flow (state, PKCE, redirect
+ * back to the daemon) is used; a vendor's just-in-time link is the fallback when the connector has no
+ * OAuth set up here. Approving the card afterwards tells the agent to retry.
+ */
+function ConnectorSignIn({ orgId, connectorId, authUrl }: { orgId: string; connectorId: string; authUrl: string | null }) {
+  const [busy, setBusy] = useState(false);
+  const start = () => {
+    setBusy(true);
+    const popup = window.open('about:blank', '_blank', 'popup,width=560,height=720');
+    signInWith(orgId, connectorId, popup).then(
+      () => setBusy(false),
+      (e: unknown) => {
+        setBusy(false);
+        if (authUrl) window.open(authUrl, '_blank', 'noopener');
+        else toast(`${errorText(e)} — add an API key on the Connectors page instead.`, 'error');
+      },
+    );
+  };
+  return (
+    <p className="row row-tight">
+      <Button small icon="key" variant="primary" busy={busy} onClick={start}>Sign in</Button>
+      <span className="muted">then approve this card so the agent retries.</span>
+    </p>
   );
 }

@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stageUpload } from '../../src/work/uploads.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHarness, type Harness } from './harness.js';
 
@@ -40,6 +43,30 @@ describe('UI chat keeps its history', () => {
     expect(log.at(-1)!.error).toMatch(/max chat runs per hour/);
     h.runtime.clearChat(h.acme.id, h.ada.id);
     expect(h.runtime.chatHistory(h.acme.id, h.ada.id)).toEqual([]);
+  });
+
+  it('stores attached files under the message, lists them for the agent and removes them on clear', async () => {
+    h = await createHarness();
+    const staged = stageUpload(h.k.paths, h.acme.slug, 'mockup.png', Buffer.from('png'));
+    await h.runtime.chat(h.acme.id, h.ada.id, 'what do you think of this?', { history: true, attachments: [{ name: 'mockup.png', path: staged.path, mime: 'image/png' }] });
+    const [mine] = h.runtime.chatHistory(h.acme.id, h.ada.id);
+    const stored = mine!.attachments[0]!;
+    expect(stored).toMatchObject({ name: 'mockup.png', mime: 'image/png' });
+    expect(stored.path).toBe(join(h.k.paths.artifacts(h.acme.slug), mine!.id, 'mockup.png'));
+    expect(readFileSync(stored.path, 'utf8')).toBe('png');
+    let prompt = h.calls.at(-1)!.prompt;
+    expect(prompt).toContain(`attachment: mockup.png — path: ${stored.path}`);
+    expect(prompt).toContain('view_attachment');
+    expect(h.runtime.findChatMessage!(h.acme.id, mine!.id)?.role).toBe('user');
+
+    // Later turns still list the earlier file, without asking to look at it again.
+    await h.runtime.chat(h.acme.id, h.ada.id, 'and the colours?', { history: true });
+    prompt = h.calls.at(-1)!.prompt;
+    expect(prompt).toContain(`Operator: what do you think of this?\n  - attachment: mockup.png — path: ${stored.path}`);
+    expect(prompt).not.toContain('view_attachment');
+
+    h.runtime.clearChat(h.acme.id, h.ada.id);
+    expect(existsSync(stored.path)).toBe(false);
   });
 
   it('gateway chats (no history flag) are not recorded', async () => {

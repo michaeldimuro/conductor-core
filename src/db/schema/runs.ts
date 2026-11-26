@@ -5,7 +5,7 @@ import type { CapabilitySnapshot, RunGrade } from '../../contracts/types.js';
 export const RUN_STATUSES = ['queued', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'released'] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
-export const RUN_TRIGGERS = ['heartbeat', 'assignment', 'mention', 'approval', 'webhook', 'manual', 'chat', 'resume', 'system'] as const;
+export const RUN_TRIGGERS = ['heartbeat', 'assignment', 'mention', 'approval', 'webhook', 'manual', 'chat', 'resume', 'system', 'schedule'] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
 
 /** One heartbeat execution. Also the run journal: status transitions are durable. */
@@ -82,6 +82,11 @@ export const chatMessages = sqliteTable(
     runId: text('run_id'),
     /** Set on an agent row when the turn failed and `body` is empty. */
     error: text('error'),
+    /** Files the operator attached to a `user` message, stored under `artifacts/<message id>/`. */
+    attachments: text('attachments', { mode: 'json' })
+      .$type<Array<{ name: string; path: string; mime?: string }>>()
+      .notNull()
+      .default([]),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('chat_agent_idx').on(t.orgId, t.agentId, t.createdAt)],

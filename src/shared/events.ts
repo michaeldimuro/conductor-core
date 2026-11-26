@@ -19,6 +19,12 @@ export interface DomainEvents {
   'goal.deleted': { orgId: string; goalId: string };
   'project.updated': { orgId: string; projectId: string };
   'playbook.changed': { orgId: string; playbookId: string; change: 'updated' | 'deleted' | 'restored' };
+  /** A routine (recurring or one-off scheduled run) was created, edited, fired or removed. A fired one-off is also removed. */
+  'routine.changed': { orgId: string; routineId: string; change: 'created' | 'updated' | 'deleted' | 'fired' };
+  /** A tracker (an org-defined collection shown on the dashboard) was created, reshaped or archived. */
+  'tracker.changed': { orgId: string; trackerId: string; change: 'created' | 'updated' | 'archived' };
+  /** A tracker record was created, changed, deleted or got a timeline entry. */
+  'tracker.record': { orgId: string; trackerId: string; recordId: string; change: 'created' | 'updated' | 'deleted' | 'event' };
   'issue.created': { orgId: string; issueId: string; assigneeAgentId: string | null };
   'issue.assigned': { orgId: string; issueId: string; agentId: string };
   'issue.updated': { orgId: string; issueId: string; status: string };
@@ -40,6 +46,10 @@ export interface DomainEvents {
   'approval.expired': { orgId: string; approvalId: string; requesterAgentId: string | null; phase: 'pending' | 'unused' };
   /** A message was added to the direct chat with an agent (operator message or agent reply). */
   'chat.message': { orgId: string; agentId: string; messageId: string; role: 'user' | 'agent' };
+  /** A voice meeting gained or finished a turn (a handed-off agent run reported back). */
+  'meeting.turn': { orgId: string; meetingId: string; turnId: string; speaker: string; status: 'done' | 'working' | 'failed' };
+  /** A meeting started, ended, or its action items changed. */
+  'meeting.updated': { orgId: string; meetingId: string; status: 'live' | 'ended' };
   'run.started': { orgId: string; runId: string; agentId: string; issueId: string | null };
   'run.event': { orgId: string; runId: string; seq: number; event: unknown };
   'run.paused': { orgId: string; runId: string; reason: string };

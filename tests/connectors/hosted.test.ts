@@ -73,6 +73,16 @@ describe('hosted toolkits: Composio and Arcade', () => {
     expect(mcp.calls.at(-1)?.headers['x-api-key']).toBe('good-composio-key');
   });
 
+  it('A per-app Composio connector (Gmail) limits its session to that toolkit', async () => {
+    const mcp = await startHttpMcp([{ name: 'GMAIL_FETCH_EMAILS', description: 'Fetch emails' }]);
+    closers.push(mcp.close);
+    const api = await fakeComposio(mcp.url);
+    const row = await gw.installFromTemplate(org.id, 'gmail', { secrets: { COMPOSIO_API_KEY: 'good-composio-key' }, config: { baseUrl: api.origin } }, OWNER);
+    expect(row).toMatchObject({ kind: 'composio', name: 'gmail' });
+    expect((await gw.discoverTools(org.id, row.id)).map((t) => t.name)).toEqual(['GMAIL_FETCH_EMAILS']);
+    expect(api.requests[0]?.body).toEqual({ user_id: org.id, toolkits: { enable: ['gmail'] } });
+  });
+
   it('Composio with a server ID: a per-user URL from /mcp/servers/generate, never built by hand', async () => {
     const mcp = await startHttpMcp([{ name: 'GMAIL_SEND', description: 'Send', handler: (_a, _h, url) => ({ text: `server=${url.searchParams.get('server')} user=${url.searchParams.get('user_id')}` }) }]);
     closers.push(mcp.close);

@@ -3,10 +3,10 @@ import { and, eq } from 'drizzle-orm';
 import { createTestKernel, seedAgent, seedDept, seedOrg, type TestKernel } from '../helpers/kernel.js';
 import { OWNER } from '../../src/contracts/types.js';
 import type { Agent, Issue, Organization } from '../../src/contracts/rows.js';
-import { comments, issues, memories, organizations, runs, settings } from '../../src/db/schema/index.js';
+import { comments, issues, memories, organizations, runs, settings, skillUsages } from '../../src/db/schema/index.js';
 import { newId } from '../../src/shared/ids.js';
 import { createEmbedder, createMemoryService, createUtilityModel, type BindableMemoryService } from '../../src/memory/index.js';
-import { call, DAY, fakeSkills, makeService, mockServer, result, say, seedIssue, seedRun, type MockServer } from './helpers.js';
+import { call, curatorModel, DAY, fakeSkills, makeService, mockServer, result, say, seedIssue, seedRun, type MockServer } from './helpers.js';
 
 describe('review verdicts reach the learning loop', () => {
   let k: TestKernel;
@@ -37,7 +37,7 @@ describe('review verdicts reach the learning loop', () => {
   const gradeOf = (runId: string) => k.db.select({ grade: runs.grade }).from(runs).where(eq(runs.id, runId)).get()?.grade;
   const work = [say('Drafting the launch email.'), call('1', 'gmail__draft', { to: 'list' }), result('1', 'gmail__draft', 'Draft saved'), say('Done — draft is ready for review.')];
 
-  it('an edited verdict re-grades the run, refreshes the episode, stores the correction as a lesson and opens a skill draft', async () => {
+  it('an edited verdict re-grades the run, refreshes the episode and stores the correction as a lesson — a correction alone opens no skill', async () => {
     const issue = seedIssue(k, org.id, { title: 'Write the launch email', taskType: 'launch-email', status: 'in_review', assigneeAgentId: ada.id });
     const run = seedRun(k, org.id, ada.id, { issueId: issue.id, costUsd: 0.2, steps: 3 }, work);
     const first = await mem.reflect(org.id, run.id);
@@ -56,14 +56,35 @@ describe('review verdicts reach the learning loop', () => {
     expect(mine.find((m) => m.kind === 'episodic')?.content).toContain('review edited');
     const lesson = mine.find((m) => m.kind === 'lesson' && m.content.includes('never use exclamation marks'));
     expect(lesson).toMatchObject({ scope: 'agent', scopeId: ada.id, status: 'active', taskType: 'launch-email' });
-    // "A correction from a human" → a skill draft for this task type, carrying the reviewer's note.
-    expect(skills.manage).toHaveBeenCalledTimes(1);
-    expect(skills.created[0]).toMatchObject({ ctx: { orgId: org.id, agentId: ada.id, runId: run.id }, input: { action: 'create', name: 'launch-email', reason: 'learning loop: human_correction' } });
+    // A correction alone does not turn a one-off task into a skill.
+    expect(skills.manage).not.toHaveBeenCalled();
+    expect(await mem.curateAfterReview(org.id, run.id)).toMatchObject({ decision: 'none', applied: false }); // the run used no skill: nothing to revise
     expect(k.audit.query({ orgId: org.id, action: 'run.regraded' })[0]).toMatchObject({ entityId: run.id, data: { grade: { reviewOutcome: 'edited' } } });
 
     // Idempotent: the same verdict is not applied twice.
     expect(await mem.applyReview(org.id, issue.id)).toBeNull();
-    expect(skills.manage).toHaveBeenCalledTimes(1);
+    expect(skills.manage).not.toHaveBeenCalled();
+  });
+
+  it('after a correction, the agent revises the skill that run used — with the reviewer\'s note — and no one has to approve it', async () => {
+    const own = fakeSkills(['launch-email']);
+    const body = '## When to use\nLaunch emails.\n\n## Steps\n1. Lead with the customer benefit.\n2. No exclamation marks.\n\n## Verify\n- Re-read for tone.';
+    const model = curatorModel({ decision: 'revise', name: 'launch-email', reason: 'reviewer correction', whatChanged: 'lead with the benefit, no exclamation marks', body });
+    const svc = makeService(k, { skills: own }, model);
+    const issue = seedIssue(k, org.id, { title: 'Write the launch email', taskType: 'launch-email', status: 'in_review', assigneeAgentId: ada.id });
+    const run = seedRun(k, org.id, ada.id, { issueId: issue.id, steps: 3 }, work);
+    k.db.insert(skillUsages).values({ skillId: own.skill('launch-email').id, orgId: org.id, version: 1, runId: run.id, agentId: ada.id, success: true, humanEdited: false, costUsd: 0, steps: 3, ts: k.clock.now() }).run();
+    await svc.reflect(org.id, run.id, { skillIds: [own.skill('launch-email').id] });
+    expect(own.manage).not.toHaveBeenCalled(); // followed as written, nothing to change yet
+
+    k.clock.advance(60_000);
+    review(issue, 'edited', 'Lead with the customer benefit, and never use exclamation marks.');
+    await svc.applyReview(org.id, issue.id);
+    const decision = await svc.curateAfterReview(org.id, run.id);
+    expect(decision).toMatchObject({ decision: 'revise', name: 'launch-email', signals: ['human_correction'], applied: true });
+    expect(own.created[0]).toMatchObject({ ctx: { agentId: ada.id, runId: run.id }, input: { action: 'patch', name: 'launch-email', body } });
+    expect(model.prompts.at(-1)).toContain('never use exclamation marks');
+    expect(k.audit.query({ orgId: org.id, action: 'skill.curated' })[0]).toMatchObject({ entityId: run.id, data: { decision: 'revise', after: 'review' } });
   });
 
   it('a rejection fails the run it judged — not the rework run after it — and the scorecard follows', async () => {

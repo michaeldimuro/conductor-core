@@ -1,18 +1,18 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, ne, sql, type SQL } from 'drizzle-orm';
 import type { Kernel, UtilityModel } from '../contracts/kernel.js';
 import type { Memory } from '../contracts/rows.js';
 import type { Actor } from '../contracts/types.js';
-import { memories } from '../db/schema/index.js';
+import { memories, runs } from '../db/schema/index.js';
 import { errorMessage } from '../shared/errors.js';
 import { slugify } from '../shared/ids.js';
 import { estimateTokens } from '../shared/util.js';
 import { cosine } from './embedder.js';
-import { compactDocument, mergeable } from './heuristics.js';
+import { mergeable } from './heuristics.js';
 import { PROFILE_TOKEN_BUDGET } from './ranking.js';
 import { roleCard, type Recall } from './recall.js';
-import { openSkillDraft, type SkillDeps } from './skill-draft.js';
+import { curateSkill, type SkillDeps } from './skill-curator.js';
 import type { MemoryStore } from './store.js';
-import { tag } from './transcript.js';
+import { buildSnapshot } from './snapshot.js';
 
 const DAY = 86_400_000;
 /** Nightly dedupe threshold (a little looser than the write path's). */
@@ -22,12 +22,16 @@ export const PROMOTE_THRESHOLD = 3;
 /** Memories idle this long start losing importance. */
 export const DECAY_AFTER_MS = 30 * DAY;
 export const DECAY_FACTOR = 0.85;
-/** Below this importance an unpinned idle memory is forgotten. */
+/** Idle memories sink no lower than this: they rank last in recall but are never forgotten. */
 export const IMPORTANCE_FLOOR = 0.08;
 const MIN_DOC_BUDGET = 400;
+/** A lesson an agent has relearned or relied on this often is shared with its department. */
+export const SHARE_LESSON_RECURRENCE = 2;
+const SHARE_MIN_CONFIDENCE = 0.6;
 
 const DREAM: Actor = { kind: 'system', id: 'dream' };
 const DEDUPE_KINDS: Memory['kind'][] = ['procedural', 'semantic', 'lesson', 'episodic'];
+const SNAPSHOT_KINDS: Memory['kind'][] = ['lesson', 'procedural', 'semantic', 'episodic'];
 
 /** The nightly "dream" for one agent. */
 export class Consolidator {
@@ -39,15 +43,40 @@ export class Consolidator {
     private readonly skills: () => SkillDeps | undefined,
   ) {}
 
-  async consolidate(orgId: string, agentId: string): Promise<{ merged: number; decayed: number; promotedToSkillDrafts: number; profileTokens: number }> {
-    this.store.agent(orgId, agentId);
+  async consolidate(orgId: string, agentId: string): Promise<{ merged: number; decayed: number; promotedToSkillDrafts: number; profileTokens: number; sharedLessons: number }> {
+    const agent = this.store.agent(orgId, agentId);
     await this.store.index.ready();
     const { merged, clusterSize } = this.dedupe(orgId, agentId);
     const promotedToSkillDrafts = await this.promote(orgId, agentId, clusterSize);
+    const sharedLessons = await this.share(orgId, agent.deptId, agentId, clusterSize);
     const decayed = this.decay(orgId, agentId);
-    const profileTokens = await this.rewriteProfile(orgId, agentId);
-    this.kernel.audit.record({ orgId, actor: DREAM, action: 'memory.consolidated', entityKind: 'agent', entityId: agentId, data: { merged, decayed, promotedToSkillDrafts, profileTokens } });
-    return { merged, decayed, promotedToSkillDrafts, profileTokens };
+    const profileTokens = await this.rebuildSnapshot(orgId, agentId);
+    this.kernel.audit.record({ orgId, actor: DREAM, action: 'memory.consolidated', entityKind: 'agent', entityId: agentId, data: { merged, decayed, promotedToSkillDrafts, profileTokens, sharedLessons } });
+    return { merged, decayed, promotedToSkillDrafts, profileTokens, sharedLessons };
+  }
+
+  /**
+   * Lessons one agent keeps relearning or relying on are copied to its department, so teammates get
+   * them in recall without making the same mistake first. The department write path merges a lesson
+   * that is already shared, so sharing again only reinforces it.
+   */
+  private async share(orgId: string, deptId: string | null, agentId: string, clusterSize: Map<string, number>): Promise<number> {
+    if (!deptId) return 0;
+    let shared = 0;
+    for (const m of this.recall.inScope(orgId, 'agent', agentId, ['lesson'])) {
+      const recurrence = Math.max(m.useCount, clusterSize.get(m.id) ?? 1);
+      if (recurrence < SHARE_LESSON_RECURRENCE || m.confidence < SHARE_MIN_CONFIDENCE) continue;
+      try {
+        await this.store.write(orgId, {
+          scope: 'dept', scopeId: deptId, kind: 'lesson', content: m.content, entity: m.entity ?? undefined, taskType: m.taskType ?? undefined,
+          confidence: m.confidence, importance: Math.max(m.importance, 0.6), sourceRunId: m.sourceRunId ?? undefined, author: 'dream',
+        }, DREAM);
+        shared += 1;
+      } catch (e) {
+        this.kernel.log.warn({ orgId, agentId, memoryId: m.id, err: errorMessage(e) }, 'could not share a lesson with the department');
+      }
+    }
+    return shared;
   }
 
   /** Dedupe/compress: near-duplicates of the same kind (and entity) collapse into the richest one. */
@@ -99,38 +128,46 @@ export class Consolidator {
     return { merged, clusterSize };
   }
 
-  /** Recurring procedural memories (used ≥ 3 times or restated ≥ 3 times) become skill drafts. */
+  /**
+   * Recurring procedural memories (used ≥ 3 times or restated ≥ 3 times) go to the skill curator,
+   * which turns one into a skill only when it is a real multi-step procedure for a recurring kind of
+   * task — or folds it into the skill that already covers it. A one-line rule stays a memory.
+   */
   private async promote(orgId: string, agentId: string, clusterSize: Map<string, number>): Promise<number> {
     const skills = this.skills();
     if (!skills) return 0;
     let promoted = 0;
-    const names = new Set<string>();
+    const seen = new Set<string>();
     for (const m of this.recall.inScope(orgId, 'agent', agentId, ['procedural'])) {
-      if (m.useCount < PROMOTE_THRESHOLD && (clusterSize.get(m.id) ?? 1) < PROMOTE_THRESHOLD) continue;
-      const name = slugify(m.taskType || m.content.split(/\s+/).slice(0, 6).join(' '));
-      if (names.has(name)) continue;
-      names.add(name);
-      try {
-        const opened = await openSkillDraft(this.kernel, this.utility, skills, {
-          orgId,
-          agentId,
-          name,
-          title: m.taskType || m.content.slice(0, 80),
-          taskType: m.taskType,
-          trigger: 'recurring_procedure',
-          steps: [{ kind: 'assistant', text: m.content }],
-          notes: [m.content],
-          runId: m.sourceRunId ?? undefined,
-        });
-        if (opened) promoted += 1;
-      } catch (e) {
-        this.kernel.log.warn({ orgId, agentId, err: errorMessage(e) }, 'could not promote a procedure to a skill draft');
-      }
+      const recurrence = Math.max(m.useCount, clusterSize.get(m.id) ?? 1);
+      // Without a task type there is no "kind of work" to name the procedure after.
+      if (recurrence < PROMOTE_THRESHOLD || !m.taskType) continue;
+      const key = slugify(m.taskType);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const decision = await curateSkill(this.kernel, this.utility, skills, {
+        orgId,
+        agentId,
+        runId: m.sourceRunId ?? undefined,
+        title: m.taskType,
+        taskType: m.taskType,
+        steps: [{ kind: 'assistant', text: m.content }],
+        succeeded: true,
+        signals: ['recurring_memory'],
+        recurrence,
+        usedSkillIds: [],
+        history: [],
+        lessons: [m.content],
+      });
+      if (decision.applied) promoted += 1;
     }
     return promoted;
   }
 
-  /** Decay unused memories; forget the ones that fall under the floor. Pinned and always-on kinds are exempt. */
+  /**
+   * Idle memories lose importance so fresher, more useful ones rank first — but an agent remembers
+   * everything: nothing is ever forgotten by disuse. Pinned and always-on kinds are exempt.
+   */
   private decay(orgId: string, agentId: string): number {
     const { db, clock } = this.kernel;
     const now = clock.now();
@@ -140,54 +177,41 @@ export class Consolidator {
       if (now - (m.lastUsedAt ?? m.createdAt) < DECAY_AFTER_MS) continue;
       // At most one decay step per night, even if the job runs twice.
       if (now - m.updatedAt < 20 * 3_600_000) continue;
-      const importance = m.importance * DECAY_FACTOR;
-      if (importance < IMPORTANCE_FLOOR) {
-        db.update(memories).set({ importance, status: 'forgotten', updatedAt: now }).where(eq(memories.rowid, m.rowid)).run();
-        this.store.index.remove(m.rowid);
-        this.kernel.audit.record({ orgId, actor: DREAM, action: 'memory.forgotten', entityKind: 'memory', entityId: m.id, data: { reason: 'decayed', importance } });
-      } else {
-        db.update(memories).set({ importance, updatedAt: now }).where(eq(memories.rowid, m.rowid)).run();
-      }
+      if (m.importance <= IMPORTANCE_FLOOR) continue;
+      const importance = Math.max(IMPORTANCE_FLOOR, m.importance * DECAY_FACTOR);
+      db.update(memories).set({ importance, updatedAt: now }).where(eq(memories.rowid, m.rowid)).run();
       decayed += 1;
     }
     return decayed;
   }
 
-  /** Keep role card + MEMORY.md within the 2k-token budget; lines that had to go become procedural memories. */
-  private async rewriteProfile(orgId: string, agentId: string): Promise<number> {
+  /**
+   * Rebuild MEMORY.md as the agent's snapshot of what it knows. Standing rules carry over (what no
+   * longer fits is archived as procedural memories, so nothing is lost); the rest is distilled from
+   * the agent's own memories. Returns the size of the always-on profile.
+   */
+  private async rebuildSnapshot(orgId: string, agentId: string): Promise<number> {
+    const { db, clock } = this.kernel;
     const agent = this.store.agent(orgId, agentId);
     const doc = this.recall.getProfileDoc(orgId, agentId);
-    const header = estimateTokens('\n\n## Standing rules (MEMORY.md)\n');
+    const header = estimateTokens('\n\n## Who you are and what you know (your MEMORY.md)\n');
     const budget = Math.max(MIN_DOC_BUDGET, PROFILE_TOKEN_BUDGET - estimateTokens(roleCard(agent)) - header - 8);
-    if (estimateTokens(doc) > budget) {
-      let next: string | null = null;
+    const mine = this.recall.inScope(orgId, 'agent', agentId, SNAPSHOT_KINDS);
+    const count = (table: typeof memories | typeof runs, where: SQL | undefined): number => db.select({ n: sql<number>`count(*)` }).from(table).where(where).get()?.n ?? 0;
+    const counts = {
+      memories: count(memories, and(eq(memories.orgId, orgId), eq(memories.scope, 'agent'), eq(memories.scopeId, agentId), ne(memories.status, 'forgotten'))),
+      runs: count(runs, and(eq(runs.orgId, orgId), eq(runs.agentId, agentId))),
+    };
+    const snap = await buildSnapshot(this.kernel, this.utility, { orgId, agentName: agent.name, doc, memories: mine, counts, budgetTokens: budget, now: clock.now() });
+    for (const line of snap.dropped.filter((l) => l.length >= 3)) {
       try {
-        const res = await this.utility.complete({
-          orgId,
-          purpose: 'consolidate',
-          system:
-            'You maintain an agent\'s MEMORY.md of standing rules. Rewrite it to fit the token budget: merge duplicates, tighten wording, ' +
-            'keep every distinct rule that still matters, drop nothing silently unless it is redundant. Output only the new markdown document.',
-          prompt: [tag('budget_tokens', String(budget)), tag('document', doc)].join('\n\n'),
-        });
-        const candidate = res.text.replace(/^```(?:markdown|md)?\n?|\n?```$/g, '').trim();
-        if (!res.offline && candidate.length > 0 && estimateTokens(candidate) <= budget) next = candidate;
+        await this.store.write(orgId, { scope: 'agent', scopeId: agentId, kind: 'procedural', content: line.slice(0, 7900), confidence: 0.8, importance: 0.6, author: 'dream' }, DREAM);
       } catch (e) {
-        this.kernel.log.warn({ orgId, agentId, err: errorMessage(e) }, 'MEMORY.md rewrite model call failed; compacting deterministically');
+        this.kernel.log.warn({ orgId, agentId, err: errorMessage(e) }, 'could not archive a standing rule dropped from MEMORY.md');
       }
-      if (next === null) {
-        const compact = compactDocument(doc, budget);
-        next = compact.doc;
-        for (const line of compact.dropped.filter((l) => l.length >= 3)) {
-          try {
-            await this.store.write(orgId, { scope: 'agent', scopeId: agentId, kind: 'procedural', content: line.slice(0, 7900), confidence: 0.8, importance: 0.6, author: 'dream' }, DREAM);
-          } catch (e) {
-            this.kernel.log.warn({ orgId, agentId, err: errorMessage(e) }, 'could not archive a standing rule dropped from MEMORY.md');
-          }
-        }
-      }
-      this.recall.setProfileDoc(orgId, agentId, next, DREAM);
     }
+    // Nothing learned and nothing to carry over: leave an empty file empty.
+    if ((mine.length > 0 || doc.trim()) && snap.doc !== doc) this.recall.setProfileDoc(orgId, agentId, snap.doc, DREAM);
     return estimateTokens(this.recall.profile(orgId, agentId));
   }
 }

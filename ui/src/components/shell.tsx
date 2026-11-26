@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
@@ -15,6 +15,7 @@ import { SETUP_STEPS, useOnboarding } from '../lib/setup.js';
 import { k } from '../lib/org.js';
 import { useNeeds } from '../lib/work.js';
 import { monthStart } from '../lib/format.js';
+import { useTrackers } from '../lib/trackers.js';
 
 
 export function useStatus() {
@@ -194,6 +195,23 @@ function SetupNudge({ org, base }: { org: Organization; base: string }) {
 
 const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
+/** The org's own pages: one entry per tracker its agents built (deals, pickups, prospects…). */
+function WorkspaceNav({ orgId, base }: { orgId: string; base: string }) {
+  const q = useTrackers(orgId);
+  const list = q.data ?? [];
+  return (
+    <div className="rail-group">
+      <h2 className="rail-title">Workspace</h2>
+      <ul className="rail-main">
+        {list.map(({ tracker: t, summary: s }) => (
+          <li key={t.id}><NavLink to={`${base}/trackers/${t.slug}`}><Icon name="grid" className="nav-icon" /><span className="grow truncate">{t.name}</span>{s.open > 0 ? <span className="rail-count">{s.open}</span> : null}</NavLink></li>
+        ))}
+        <li><NavLink to={`${base}/trackers`} end><Icon name="list" className="nav-icon" /><span className="grow">{list.length ? 'All trackers' : 'Trackers'}</span></NavLink></li>
+      </ul>
+    </div>
+  );
+}
+
 export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Organization | null; children: ReactNode }) {
   const status = useStatus();
   const liveState = useLiveState();
@@ -258,13 +276,16 @@ export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Orga
         <OrgSwitcher orgs={orgs} current={org} killed={killed} />
         <nav className="rail-nav">
           {base && org ? <SetupNudge org={org} base={base} /> : null}
-          {base ? NAV_GROUPS.map((g) => (
-            <div key={g.label} className="rail-group">
+          {base ? NAV_GROUPS.map((g, gi) => (
+            <Fragment key={g.label}>
+            {gi === 1 && org ? <WorkspaceNav orgId={org.id} base={base} /> : null}
+            <div className="rail-group">
               <h2 className="rail-title">{g.label}</h2>
               <ul className="rail-main">
                 {g.items.map((n) => <li key={n.to}><NavLink to={base + n.to} end={n.end}><Icon name={n.icon} className="nav-icon" /><span className="grow">{n.label}</span>{n.to === '/inbox' && org ? <NeedsBadge orgId={org.id} /> : <kbd className="rail-key" aria-hidden="true">{n.key}</kbd>}</NavLink></li>)}
               </ul>
             </div>
+            </Fragment>
           )) : null}
           <ul className="rail-global">
             <li>

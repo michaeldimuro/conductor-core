@@ -289,7 +289,12 @@ export function createToolProvider(env: ToolEnv, takeover: TakeoverManager): Bui
           return errorResult('evaluate is refused by policy below autonomy level 2 (Autonomous)');
         }
         // The agent is input-locked while a human has (or is being handed) control of the tab.
-        const lock = takeover.lockReason(ctx.runId);
+        let lock = takeover.lockReason(ctx.runId);
+        if (lock && tool !== 'request_human') {
+          // The owner (or a requested human) has the tab: wait for hand-back rather than fail the step.
+          await takeover.waitForControl(ctx.runId);
+          lock = takeover.lockReason(ctx.runId);
+        }
         if (lock) return errorResult(lock);
         if (tool === 'request_human') return await takeover.requestHuman(ctx, parseArgs('request_human', args).reason);
         parseArgs(tool, args); // reject bad input before launching a browser

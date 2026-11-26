@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { IssueForm, useGoals } from '../components/IssueForm.js';
 import { Button, Chip, ErrorNote, Field, Loading, Modal, PageHead, Segmented } from '../components/ui.js';
 import { TaskList } from '../components/task-list.js';
+import { useNeeds } from '../lib/work.js';
 import { Icon, PriorityIcon, StatusIcon } from '../components/icons.js';
 import { api } from '../lib/api.js';
 import type { Issue, ListIssuesQuery } from '../lib/api.js';
@@ -128,9 +129,10 @@ export function Board() {
   const [creating, setCreating] = useState(() => params.get('new') === '1');
   const [search, setSearch] = useState(params.get('q') ?? '');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const attention = useQuery(k(org.id, 'issues', 'needs-owner'), () => api.listIssues(org.id, { status: ['blocked', 'in_review'], limit: 50 }), { orgId: org.id, events: ['issue.'] });
-  const blockedCount = attention.data?.items.filter((i) => i.status === 'blocked').length ?? 0;
-  const reviewCount = attention.data?.items.filter((i) => i.status === 'in_review').length ?? 0;
+  // Only what is on the owner (the same rule as Needs you): work parked until a date or waiting on an agent runs without them.
+  const { needs } = useNeeds(org.id);
+  const blockedCount = needs.filter((n) => n.kind === 'blocked').length;
+  const reviewCount = needs.filter((n) => n.kind === 'review').length;
   const jump = (status: IssueStatus) => {
     if (params.get('view') !== 'board') setParam('view', 'board');
     window.setTimeout(() => document.getElementById(`col-${status}`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }), 50);

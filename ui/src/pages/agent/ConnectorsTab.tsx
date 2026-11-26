@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BrandMark, CatalogBrowser, hosting } from '../../components/catalog.js';
 import { InstallConnector, RISK_TONE, useCatalog, useConnectors } from '../../components/connectors.js';
 import { Button, Check, Chip, ConfirmButton, Empty, ErrorNote, Field, Load, Loading, Panel, Segmented, Status } from '../../components/ui.js';
 import { api } from '../../lib/api.js';
@@ -90,7 +91,8 @@ function ConnectorGrantRow({ agent, connector, grant, shared }: { agent: Agent; 
       <div className="connector-head">
         <div className="grow">
           <div className="row">
-            <strong>{connector.name}</strong><Chip>{humanize(connector.kind)}</Chip>
+            <BrandMark templateId={connector.templateId} name={connector.name} size={28} />
+            <strong>{connector.name}</strong><Chip>{hosting(connector).label}</Chip>
             {connector.status !== 'active' ? <Status value={connector.status} /> : null}
             {grant ? <Chip tone="go">Granted, default {grant.defaultPolicy === 'ask' ? 'ask first' : grant.defaultPolicy}</Chip> : shared ? <Chip tone="info">Shared, no per-tool rules</Chip> : <Chip>Not granted</Chip>}
           </div>
@@ -128,20 +130,12 @@ export function ConnectorsTab({ agent }: { agent: Agent }) {
           )}
         </Load>
       </Panel>
-      <Panel icon="catalog" title="Install from the catalog">
-        <Load q={catalog} empty={<Empty icon="catalog" title="The catalog is empty" />}>
-          {(list) => (
-            <ul className="catalog">
-              {list.map((t) => (
-                <li key={t.id}>
-                  <div className="grow"><strong>{t.name}</strong> <Chip>{humanize(t.category)}</Chip><span className="field-hint">{t.description}</span></div>
-                  <Button icon="add" small onClick={() => setInstall({ template: t })}>Install</Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Load>
-      </Panel>
+      <Load q={catalog} empty={<Empty icon="catalog" title="The catalog is empty" />}>
+        {(list) => (
+          <CatalogBrowser templates={list} installedIds={new Set((connectors.data ?? []).map((c) => c.templateId))} onInstall={(t) => setInstall({ template: t })}
+            searchLabel="Search connectors to install" heading="Install from the catalog" onCustom={() => setInstall({ template: null })} />
+        )}
+      </Load>
       <InstallConnector open={install !== null} onClose={() => setInstall(null)} template={install?.template} />
     </div>
   );

@@ -5,6 +5,9 @@ import type { BrowserService, ConnectorGateway, Governance, MemoryService, Skill
 import type { Embedder, UtilityModel } from '../contracts/kernel.js';
 import type { ModelCatalogService, ProviderAuthService } from '../contracts/providers.js';
 import type { Runtime } from '../runtime/index.js';
+import type { RoutineService } from '../work/routines.js';
+import type { TrackerService } from '../work/trackers.js';
+import type { MeetingService, VoiceService } from '../voice/index.js';
 
 /**
  * The composed daemon: every bounded context behind its contract interface.
@@ -15,6 +18,10 @@ export interface Services {
   kernel: KernelHandle;
   org: OrgService;
   work: WorkService;
+  /** Recurring routines and one-off scheduled runs. */
+  routines?: RoutineService;
+  /** Org-defined trackers (the dashboard's own pages: deals, prospects, pickups…). */
+  trackers?: TrackerService;
   governance: Governance;
   skills: SkillService;
   memory: MemoryService;
@@ -33,6 +40,10 @@ export interface Services {
   providerAuth?: ProviderAuthService;
   /** Models each adapter can run (model dropdowns). */
   models?: ModelCatalogService;
+  /** Speech in and out (ElevenLabs), for voice chat with agents. */
+  voice?: VoiceService;
+  /** Live voice meetings between the owner and agents. */
+  meetings?: MeetingService;
   /** Base URL of the local API, e.g. http://127.0.0.1:7420 */
   baseUrl(): string;
   /** Public base URL for links sent to humans (tunnel hostname when configured). */

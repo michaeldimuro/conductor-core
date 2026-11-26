@@ -18,6 +18,10 @@ type Meta = Extract<TakeoverServerMessage, { type: 'frame' }>['meta'];
 type Phase = { step: 'confirm' } | { step: 'live'; session: ClaimResponse; deadline: number; exact: boolean } | { step: 'done' } | { step: 'ended'; why: string };
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
+/** CDP modifier bits, read from the viewer's own event: Alt=1, Ctrl=2, Meta/Command=4, Shift=8. */
+const modsOf = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number =>
+  (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+const MODIFIER_KEYS = [['Alt', 1], ['Control', 2], ['Meta', 4], ['Shift', 8]] as const;
 /** scroll: a drag scrolls the agent's page. drag: a drag is a held mouse button. pan: a drag moves the zoomed view; taps still click. */
 type TouchMode = 'scroll' | 'drag' | 'pan';
 type Zoom = '1' | '2' | '3';
@@ -205,7 +209,7 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
     if (e.pointerType === 'mouse' || touchMode === 'drag') {
       flushMove();
       send({ type: 'mouse', action: 'move', x: p.x, y: p.y });
-      send({ type: 'mouse', action: 'down', x: p.x, y: p.y, button: BUTTONS[e.button] ?? 'left' });
+      send({ type: 'mouse', action: 'down', x: p.x, y: p.y, button: BUTTONS[e.button] ?? 'left', mods: modsOf(e) });
       if (e.pointerType !== 'mouse') touch.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), moved: true };
     } else touch.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
     e.preventDefault();
@@ -232,13 +236,13 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
     const p = point(e);
     if (e.pointerType === 'mouse' || touchMode === 'drag') {
       flushMove();
-      send({ type: 'mouse', action: 'up', x: p.x, y: p.y, button: BUTTONS[e.button] ?? 'left' });
+      send({ type: 'mouse', action: 'up', x: p.x, y: p.y, button: BUTTONS[e.button] ?? 'left', mods: modsOf(e) });
       touch.current = null;
       return;
     }
     const t = touch.current;
     touch.current = null;
-    if (t && t.id === e.pointerId && !t.moved && Date.now() - t.t < TAP_MS) send({ type: 'mouse', action: 'click', x: p.x, y: p.y, button: 'left' });
+    if (t && t.id === e.pointerId && !t.moved && Date.now() - t.t < TAP_MS) send({ type: 'mouse', action: 'click', x: p.x, y: p.y, button: 'left', mods: 0 });
   };
 
   // React attaches wheel listeners passively; a native one is needed to stop the page itself scrolling.
@@ -249,7 +253,7 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
       e.preventDefault();
       const p = point(e);
       const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 600 : 1;
-      send({ type: 'wheel', x: p.x, y: p.y, deltaX: Math.round(e.deltaX * unit), deltaY: Math.round(e.deltaY * unit) });
+      send({ type: 'wheel', x: p.x, y: p.y, deltaX: Math.round(e.deltaX * unit), deltaY: Math.round(e.deltaY * unit), mods: modsOf(e) });
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
@@ -262,11 +266,31 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v') return;
     if (e.key === 'Unidentified' || e.key === 'Process' || e.key === 'Dead') return;
     e.preventDefault();
-    send({ type: 'key', action, key: e.key });
+    const m = modsOf(e);
+    held.current = m;
+    send({ type: 'key', action, key: e.key, mods: m });
   };
+  // Leaving the live view (clicking the text box, Cmd+Tab, another window) swallows key-ups:
+  // release whatever was held so the remote browser does not keep Cmd or Shift down.
+  const held = useRef(0);
+  const releaseHeld = () => {
+    if (!held.current) return;
+    for (const [key, bit] of MODIFIER_KEYS) if (held.current & bit) send({ type: 'key', action: 'up', key, mods: 0 });
+    held.current = 0;
+  };
+  useEffect(() => {
+    const onHidden = () => { if (document.hidden) releaseHeld(); };
+    window.addEventListener('blur', releaseHeld);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('blur', releaseHeld);
+      document.removeEventListener('visibilitychange', onHidden);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [send]);
   const sendText = (pressEnter: boolean) => {
     if (text) send({ type: 'text', text });
-    if (pressEnter) send({ type: 'key', action: 'press', key: 'Enter' });
+    if (pressEnter) send({ type: 'key', action: 'press', key: 'Enter', mods: 0 });
     setText('');
   };
   const handBack = () => {
@@ -300,7 +324,7 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
       {conn === 'lost' ? <div className="note note-stop" role="alert"><span>The live view stopped responding.</span><Button icon="refresh" small onClick={() => window.location.reload()}>Reload and reconnect</Button></div> : null}
       <div
         className={`takeover-stage${zoom === '1' ? '' : ' takeover-stage-zoomed'}`} ref={stage} tabIndex={0} role="application" aria-label={meta ? `Live view of the agent's browser: ${meta.title || meta.url}` : "Live view of the agent's browser"}
-        onKeyDown={onKey('down')} onKeyUp={onKey('up')}
+        onKeyDown={onKey('down')} onKeyUp={onKey('up')} onBlur={releaseHeld}
         onPaste={(e) => {
           const pasted = e.clipboardData.getData('text');
           if (pasted) {
@@ -322,7 +346,7 @@ function Stage({ session, deadline, exact, onDone, onEnded }: { session: ClaimRe
         </form>
         <div className="row takeover-quick">
           {(['Tab', 'Backspace', 'Escape', 'ArrowUp', 'ArrowDown'] as const).map((key) => (
-            <Button small key={key} onClick={() => send({ type: 'key', action: 'press', key })}>{key === 'Escape' ? 'Esc' : key === 'ArrowUp' ? 'Up' : key === 'ArrowDown' ? 'Down' : key}</Button>
+            <Button small key={key} onClick={() => send({ type: 'key', action: 'press', key, mods: 0 })}>{key === 'Escape' ? 'Esc' : key === 'ArrowUp' ? 'Up' : key === 'ArrowDown' ? 'Down' : key}</Button>
           ))}
           <Segmented small label="Zoom" value={zoom} onChange={changeZoom} options={[{ value: '1', label: 'Whole page' }, { value: '2', label: '2x' }, { value: '3', label: '3x' }]} />
           <Segmented small label="What a one-finger drag does" value={touchMode} onChange={setTouchMode}

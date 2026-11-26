@@ -55,9 +55,21 @@ export function storeAttachments(
   commentId: string,
   attachments: Attachment[],
 ): StoredAttachments {
+  return storeAttachmentsIn(ctx.kernel.paths, org.slug, join(issueId, commentId), attachments);
+}
+
+/**
+ * The same, for a chat message the operator wrote: copies land in
+ * `artifacts/<messageId>/<name>`, where `view_attachment` can open them.
+ */
+export function storeChatAttachments(paths: ConductorPaths, orgSlug: string, messageId: string, attachments: Attachment[]): StoredAttachments {
+  return storeAttachmentsIn(paths, orgSlug, messageId, attachments);
+}
+
+function storeAttachmentsIn(paths: ConductorPaths, orgSlug: string, relDir: string, attachments: Attachment[]): StoredAttachments {
   if (attachments.length === 0) return { attachments: [], discard: () => {} };
-  const root = ctx.kernel.paths.artifacts(org.slug);
-  const dir = resolveInside(root, join(issueId, commentId));
+  const root = paths.artifacts(orgSlug);
+  const dir = resolveInside(root, relDir);
   const used = new Set<string>();
   let created = false;
 

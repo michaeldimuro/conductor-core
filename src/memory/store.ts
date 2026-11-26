@@ -11,13 +11,14 @@ import { externalRefKey, externalScopeKey, resolveBackend } from './external.js'
 import { heuristicConflict, mergeable } from './heuristics.js';
 import { deleteSetting, getSetting, setSetting, type MemoryIndex } from './indexes.js';
 import {
-  blendSimilarity, byScore, CONFLICT_MIN_SIMILARITY, IDENTICAL_THRESHOLD, MERGE_THRESHOLD, REVIEW_CONFIDENCE, scoreMemory, SIMILARITY_FLOOR,
+  blendSimilarity, byScore, CONFLICT_MIN_SIMILARITY, IDENTICAL_THRESHOLD, MERGE_THRESHOLD, scoreMemory, SIMILARITY_FLOOR,
 } from './ranking.js';
 import { ftsQuery, normalizeEntity } from './text.js';
 import { tag } from './transcript.js';
 
 const unit = z.number().min(0).max(1);
-const STATUSES = ['active', 'review', 'superseded', 'forgotten'] as const;
+/** Statuses a caller can set or filter by. ('review' only exists on rows from before agents owned their memory.) */
+const STATUSES = ['active', 'superseded', 'forgotten'] as const;
 
 const writeSchema = z.object({
   scope: z.enum(MEMORY_SCOPES),
@@ -40,7 +41,6 @@ const searchSchema = z.object({
   entity: z.string().optional(),
   taskType: z.string().optional(),
   limit: z.number().int().min(1).max(100).optional(),
-  includeReview: z.boolean().optional(),
 });
 
 const updateSchema = z
@@ -143,14 +143,18 @@ export class MemoryStore {
 
   /* ───────────── write path ───────────── */
 
-  async write(orgId: string, input: MemoryWriteInput, actor: Actor, opts: { forceReview?: boolean } = {}): Promise<Memory> {
+  /**
+   * Every memory an agent forms is its own and is live at once: nothing waits for the owner.
+   * Confidence is how strongly the agent holds it (it weighs recall ranking), not a gate.
+   */
+  async write(orgId: string, input: MemoryWriteInput, actor: Actor): Promise<Memory> {
     const { db, clock } = this.kernel;
     const p = parse(writeSchema, input, 'memory');
     this.assertScope(orgId, p.scope, p.scopeId);
     const entity = normalizeEntity(p.entity);
     const confidence = p.confidence ?? 0.7;
     const importance = p.importance ?? 0.5;
-    const status: Memory['status'] = opts.forceReview || confidence < REVIEW_CONFIDENCE ? 'review' : 'active';
+    const status: Memory['status'] = 'active';
     const vec = await this.index.embed(p.content);
     const now = clock.now();
 
@@ -167,7 +171,8 @@ export class MemoryStore {
 
     const mergeInto = async (target: Memory): Promise<Memory> => {
       const content = p.content.length > target.content.length ? p.content : target.content;
-      const promoted = target.status === 'review' && status === 'active';
+      // A legacy review-queue row that is learned again simply becomes live.
+      const promoted = target.status === 'review';
       db.update(memories)
         .set({
           content,
@@ -196,7 +201,7 @@ export class MemoryStore {
     // 2. A conflicting fact about the same entity → the new memory supersedes the old one.
     const superseded: Memory[] = [];
     const factKind = p.kind === 'semantic' || p.kind === 'owner_model';
-    if (status === 'active' && factKind && (entity !== null || p.kind === 'owner_model')) {
+    if (factKind && (entity !== null || p.kind === 'owner_model')) {
       for (const x of ranked.filter((r) => r.m.status === 'active' && r.sim >= CONFLICT_MIN_SIMILARITY).slice(0, 3)) {
         if (await this.conflicts(orgId, x.m.content, p.content, entity)) superseded.push(x.m);
       }
@@ -295,7 +300,7 @@ export class MemoryStore {
 
   async search(orgId: string, query: Parameters<MemoryService['search']>[1], opts: SearchOptions = {}): Promise<ScoredMemory[]> {
     const q = parse(searchSchema, query, 'memory query');
-    const conds: SQL[] = [eq(memories.orgId, orgId), inArray(memories.status, q.includeReview ? ['active', 'review'] : ['active'])];
+    const conds: SQL[] = [eq(memories.orgId, orgId), eq(memories.status, 'active')];
     let scopes: Array<{ scope: Memory['scope']; scopeId: string }> | null = null;
     if (q.agentId) {
       const vis = this.visibility(orgId, q.agentId);

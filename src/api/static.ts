@@ -13,6 +13,8 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  // Voice: agent speech streams from /api/v1/voice/speech; a tiny data: clip unlocks audio on Safari.
+  "media-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' ws: wss:",
   "worker-src 'self' blob:",

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { SkillModal, SkillTable, scopeName } from '../components/SkillDetail.js';
-import { Icon } from '../components/icons.js';
+import { SkillModal, SkillTable } from '../components/SkillDetail.js';
 import { Button, Empty, Field, FormShell, Load, Modal, PageHead, Panel, Segmented } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import type { Skill } from '../lib/api.js';
@@ -11,7 +10,7 @@ import { useAction, useQuery } from '../lib/query.js';
 const SCOPES: ReadonlyArray<{ value: Skill['scope']; label: string }> = [
   { value: 'org', label: 'This organization' }, { value: 'dept', label: 'One department' }, { value: 'agent', label: 'One agent' }, { value: 'global', label: 'Every organization' },
 ];
-const STATUSES = ['draft', 'active', 'deprecated', 'quarantined'] as const;
+const STATUSES = ['draft', 'active', 'quarantined'] as const;
 
 function ScopeFields({ scope, setScope, scopeId, setScopeId, dir }: { scope: Skill['scope']; setScope: (s: Skill['scope']) => void; scopeId: string; setScopeId: (s: string) => void; dir: Directory }) {
   return (
@@ -41,12 +40,12 @@ export function SkillForm({ onClose, dir }: { onClose: () => void; dir: Director
   const [source, setSource] = useState('');
   const save = useAction(async () => {
     const target = { scope, scopeId: scope === 'dept' || scope === 'agent' ? scopeId : null };
-    if (mode === 'write') await api.upsertSkill(org.id, { ...target, name: name.trim(), description: description.trim(), body, status: 'draft' });
+    if (mode === 'write') await api.upsertSkill(org.id, { ...target, name: name.trim(), description: description.trim(), body, status: 'active' });
     else await api.importSkill(org.id, { ...target, sourceDir: sourceDir.trim(), ...(source.trim() ? { source: source.trim() } : {}) });
     onClose();
-  }, { invalidate: [k(org.id, 'skill')], success: 'Saved as a draft. Review and activate it when ready.' });
+  }, { invalidate: [k(org.id, 'skill')], success: mode === 'write' ? 'Saved. Agents can load it now.' : 'Imported as a draft. Open it to activate.' });
   return (
-    <FormShell onSubmit={() => void save.run()} onCancel={onClose} busy={save.busy} error={save.error} submitLabel={mode === 'write' ? 'Save draft' : 'Import as draft'}>
+    <FormShell onSubmit={() => void save.run()} onCancel={onClose} busy={save.busy} error={save.error} submitLabel={mode === 'write' ? 'Save skill' : 'Import as draft'}>
       <Segmented label="Source" value={mode} onChange={setMode} options={[{ value: 'write', label: 'Write here' }, { value: 'import', label: 'Import a folder' }]} />
       <div className="form-grid">
         <ScopeFields scope={scope} setScope={setScope} scopeId={scopeId} setScopeId={setScopeId} dir={dir} />
@@ -78,44 +77,9 @@ export function Skills() {
   const skills = useQuery(k(org.id, 'skills'), () => api.listSkills(org.id), { events: ['skill.'] });
   const needle = search.trim().toLowerCase();
   const shown = (skills.data ?? []).filter((s) => (!scope || s.scope === scope) && (!status || s.status === status) && (!needle || s.name.toLowerCase().includes(needle) || s.description.toLowerCase().includes(needle)));
-  const drafts = (skills.data ?? []).filter((s) => s.status === 'draft').length;
-  // Activation is gated on an evaluation; an untested draft can be tested first or activated anyway by the owner.
-  const activate = useAction((id: string, force?: boolean) => api.activateSkill(org.id, id, force ? { force: true } : {}), { invalidate: [k(org.id, 'skill')], success: 'Activated. Agents can load it now.' });
-  const evaluate = useAction((id: string) => api.evaluateSkill(org.id, id), { invalidate: [k(org.id, 'skill')], success: (r) => (r.passed ? `Passed (${Math.round(r.score * 100)}%). Activate it when ready.` : r.needsReview ? 'Inconclusive. Open it to review the result.' : 'It did not beat the baseline. Review or retire it.') });
-  const retire = useAction((id: string) => api.setSkillStatus(org.id, id, 'deprecated'), { invalidate: [k(org.id, 'skill')], success: 'Retired. It stays in history.' });
   return (
     <div className="page">
-      <PageHead icon="skills" eyebrow="Library" title="Skills" sub="Reusable procedures agents load when a task calls for them. Agents write their own as drafts; you decide what becomes active." actions={<Button icon="add" variant="primary" onClick={() => setCreating(true)}>New skill</Button>} />
-      {drafts > 0 ? (
-        <section className="stack review-queue" aria-labelledby="skill-queue">
-          <h2 id="skill-queue" className="section-title"><Icon name="review" size={15} />Waiting for your review <span className="today-count">{drafts}</span></h2>
-          <ul className="needs">
-            {(skills.data ?? []).filter((x) => x.status === 'draft').map((x) => (
-              <li key={x.id} className="need need-info">
-                <div className="need-top">
-                  <span className="need-kind"><Icon name="skills" size={13} />{x.author === 'human' ? 'Your draft' : 'Written by an agent'}</span>
-                  <span className="need-chain">{x.evalScore != null ? `Eval ${Math.round(x.evalScore * 100)}%` : 'Not tested yet'}</span>
-                  <span className="grow" />
-                  <span className="muted need-age">{scopeName(x, dir)}</span>
-                </div>
-                <button type="button" className="need-title link-btn skill-open" onClick={() => setOpen(x)}>{x.name}</button>
-                <p className="need-ask">{x.description}</p>
-                <div className="need-actions">
-                  <Button small variant="quiet" icon="view" onClick={() => setOpen(x)}>Review</Button>
-                  <span className="grow" />
-                  <Button small variant="danger" busy={retire.busy} onClick={() => void retire.run(x.id)}>Retire</Button>
-                  {x.evalScore == null ? (
-                    <>
-                      <Button small busy={activate.busy} onClick={() => void activate.run(x.id, true)} title="Skip the evaluation and make it available now">Activate anyway</Button>
-                      <Button small variant="primary" icon="spark" busy={evaluate.busy} onClick={() => void evaluate.run(x.id)} title="Replay past tasks with and without this skill">Test it</Button>
-                    </>
-                  ) : <Button small variant="primary" icon="check" busy={activate.busy} onClick={() => void activate.run(x.id)}>Activate</Button>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <PageHead icon="skills" eyebrow="Library" title="Skills" sub="Reusable procedures agents load when a task calls for them. Agents create and refine their own from repeated work, with no sign-off needed. Open any skill to see its history or roll it back." actions={<Button icon="add" variant="primary" onClick={() => setCreating(true)}>New skill</Button>} />
       <div className="toolbar" role="search">
         <input className="toolbar-search" type="search" data-search placeholder="Search skills" aria-label="Search skills" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select aria-label="Filter by scope" value={scope} onChange={(e) => setScope(e.target.value)}><option value="">Any scope</option>{SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</select>

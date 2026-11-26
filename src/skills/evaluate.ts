@@ -100,7 +100,7 @@ async function judge(ctx: SkillCtx, orgId: string, c: Case, answer: string): Pro
  * expectations, then the utility-model judge (an API model or the local CLI, whichever the org
  * resolves to). With no model at all the deterministic evidence decides and the comparison of the
  * medians against the baseline still has to be won; a check that cannot be evaluated yields
- * `unknown`, which is "needs human review" — never a silent fail or pass.
+ * `unknown`, which is inconclusive — never a silent fail or pass.
  */
 async function runArm(
   ctx: SkillCtx,
@@ -244,13 +244,13 @@ export async function evaluate(ctx: SkillCtx, skillId: string): Promise<SkillEva
   const skillFailed = outcomes.some((o) => o.status === 'fail');
   const undecided = outcomes.some((o) => o.status === 'undecided');
   const compared = compare(baseline, withSkill, { mode: candidate ? 'patch' : 'new' });
-  // An outright failure of the skill arm is a failed skill; everything else short of a pass is a human's call.
+  // An outright failure of the skill arm is a failed skill; anything else short of a pass is inconclusive.
   const needsReview = !skillFailed && (undecided || compared.needsReview);
   const passed = !skillFailed && !undecided && compared.passed;
   const score = compared.score;
   const notes = outcomes.map((o) => o.note);
   notes.unshift(`${samples} sample(s) per arm, medians compared${candidate ? `; candidate v${candidate.version} against live v${skill.version}` : ''}: ${skillFailed ? 'the with-skill arm failed a case' : undecided ? 'at least one case could not be decided' : compared.reason}`);
-  if (needsReview) notes.unshift('NEEDS HUMAN REVIEW: the evaluation did not produce a clear pass; the owner can review and force-activate.');
+  if (needsReview) notes.unshift('INCONCLUSIVE: the replay neither clearly won nor clearly lost; the agent\'s own evaluation stands and the change goes live (usage-based auto-revert still applies).');
   const { rate: baseRate, ...baselineMetrics } = baseline;
   const { rate: withRate, ...withMetrics } = withSkill;
   const result: SkillEvalResult = {

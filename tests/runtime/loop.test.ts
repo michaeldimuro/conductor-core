@@ -45,7 +45,7 @@ describe('heartbeat loop', () => {
     expect(run!.capabilitySnapshot?.provider.adapter).toBe('fake');
     expect(h.governance.tokens.verify(ctx.runToken)).toBeNull(); // run token revoked
     expect(h.governance.budgets.summary(h.acme.id).totalUsd).toBeCloseTo(0.01);
-    expect(h.memory.reflect).toHaveBeenCalledWith(h.acme.id, run!.id);
+    expect(h.memory.reflect).toHaveBeenCalledWith(h.acme.id, run!.id, { skillIds: [] });
     expect(h.runtime.toolContext(ctx.runId)).toBeNull();
   });
 

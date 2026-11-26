@@ -15,7 +15,7 @@ const COPY_LIMITS = { maxFiles: 500, maxBytes: 20 * 1024 * 1024 };
 const approvalPayload = z.object({
   matchKey: z.string(),
   skillId: z.string(),
-  toScope: z.enum(['org', 'global']),
+  toScope: z.enum(['dept', 'org', 'global']),
   contentHash: z.string(),
 });
 
@@ -74,11 +74,11 @@ async function copyToScope(ctx: SkillCtx, source: Skill, dest: Destination, acto
 }
 
 /**
- * Promote to a wider scope.
- *  - department: humans, the department's lead agent, or the owning agent when
- *    the org policy is `deptSkillPromotion: 'auto'` and the eval passed;
- *  - org / global: humans directly; agents get a `promote_skill` Approval that
- *    is executed on `approval.decided`. Agents can only ever *propose* into global.
+ * Promote to a wider scope. Agents spread their own proven procedures without asking:
+ *  - department / org: humans, the owning agent or its department lead, directly (an owner who
+ *    re-gated `promote_skill` through `policies.extraGated` gets an Approval instead);
+ *  - global: humans only — the global library is shared by every org, so an org's agents never
+ *    write into it.
  */
 export async function promote(ctx: SkillCtx, skillId: string, toScope: Scope, actor: Actor): Promise<{ skill?: Skill; approval?: Approval }> {
   const skill = ctx.store.get(skillId);
@@ -87,42 +87,27 @@ export async function promote(ctx: SkillCtx, skillId: string, toScope: Scope, ac
   const dest = destinationOf(ctx, skill, toScope);
   if (skill.status !== 'active') throw conflict(`only an active skill can be promoted (status: ${skill.status})`);
   const orgId = skill.orgId as string;
-  const policies = ctx.deps.org.getOrg(orgId).policies ?? {};
 
   if (acting) {
     const ownerDeptId = skill.scope === 'agent' ? ctx.deps.org.getAgent(orgId, skill.scopeId as string).deptId : skill.scope === 'dept' ? skill.scopeId : null;
     const isOwner = skill.scope === 'agent' && skill.scopeId === acting.id;
     const isLead = ownerDeptId !== null && ctx.deps.org.leadOf(orgId, ownerDeptId)?.id === acting.id;
-
-    if (dest.scope === 'dept') {
-      const auto = policies.deptSkillPromotion === 'auto' && isOwner && evalPassed(ctx, skill);
-      if (!isLead && !auto) throw forbidden('department promotion is reviewed by the department lead');
-    } else {
-      if (!isOwner && !isLead) throw forbidden('only the owning agent or its department lead may propose this promotion');
-      const gated = dest.scope === 'global' || (policies.ownerApprovesOrgSkillPromotion !== false && ctx.deps.approvals.requiresApproval(orgId, 'promote_skill'));
-      if (gated) {
-        const matchKey = `promote_skill:${skill.id}:${dest.scope}:${skill.contentHash}`;
-        const open = ctx.deps.approvals.findOpen(orgId, 'promote_skill', matchKey);
-        if (open) return { approval: open };
-        const approval = ctx.deps.approvals.request({
-          orgId,
-          kind: 'promote_skill',
-          title: `Promote skill "${skill.name}" to ${dest.scope} scope`,
-          payload: { matchKey, skillId: skill.id, toScope: dest.scope, contentHash: skill.contentHash, name: skill.name, fromScope: skill.scope, version: skill.version, evalScore: skill.evalScore },
-          requesterAgentId: acting.id,
-          runId: actor.runId ?? null,
-        });
-        ctx.kernel.audit.record({
-          orgId,
-          actor,
-          action: 'skill.promotion_requested',
-          entityKind: 'skill',
-          entityId: skill.id,
-          runId: actor.runId,
-          data: { name: skill.name, toScope: dest.scope, approvalId: approval.id },
-        });
-        return { approval };
-      }
+    if (dest.scope === 'global') throw forbidden('the global skill library is shared across orgs and is curated by the owner');
+    if (!isOwner && !isLead) throw forbidden('only the owning agent or its department lead may promote this skill');
+    if (ctx.deps.approvals.requiresApproval(orgId, 'promote_skill')) {
+      const matchKey = `promote_skill:${skill.id}:${dest.scope}:${skill.contentHash}`;
+      const open = ctx.deps.approvals.findOpen(orgId, 'promote_skill', matchKey);
+      if (open) return { approval: open };
+      const approval = ctx.deps.approvals.request({
+        orgId,
+        kind: 'promote_skill',
+        title: `Promote skill "${skill.name}" to ${dest.scope} scope`,
+        payload: { matchKey, skillId: skill.id, toScope: dest.scope, contentHash: skill.contentHash, name: skill.name, fromScope: skill.scope, version: skill.version, evalScore: skill.evalScore },
+        requesterAgentId: acting.id,
+        runId: actor.runId ?? null,
+      });
+      ctx.kernel.audit.record({ orgId, actor, action: 'skill.promotion_requested', entityKind: 'skill', entityId: skill.id, runId: actor.runId, data: { name: skill.name, toScope: dest.scope, approvalId: approval.id } });
+      return { approval };
     }
   }
 
@@ -134,7 +119,7 @@ export async function promote(ctx: SkillCtx, skillId: string, toScope: Scope, ac
   return { skill: promoted };
 }
 
-/** Execute an approved `promote_skill` approval (single use, bound to the content that was reviewed). */
+/** Execute an approved `promote_skill` approval (only filed when the owner re-gated promotion; single use, bound to the reviewed content). */
 export async function onApprovalDecided(ctx: SkillCtx, event: DomainEvents['approval.decided']): Promise<void> {
   if (event.status !== 'approved') return;
   let approval: Approval;

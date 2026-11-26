@@ -4,7 +4,7 @@ import type { ToolPolicy, SkillEvalResult } from '../../contracts/types.js';
 export const SCOPES = ['global', 'org', 'dept', 'agent'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-export const SKILL_STATUSES = ['draft', 'active', 'deprecated', 'quarantined'] as const;
+export const SKILL_STATUSES = ['draft', 'active', 'quarantined'] as const;
 export type SkillStatus = (typeof SKILL_STATUSES)[number];
 
 export const skills = sqliteTable(

@@ -4,6 +4,8 @@ import type { OrgBundle } from '../../contracts/org-work.js';
 import { OWNER } from '../../contracts/types.js';
 import { body, orgOf, param, query, resolveAgent, supported } from '../http.js';
 import * as q from '../schemas/org-work.js';
+import { confineOwnerAttachments, discardStaged } from './uploads.js';
+import { chatMessageDto } from './attachments.js';
 import { optionalBody } from '../schemas/common.js';
 import type { AgentActionResponse, ChatHistoryResponse, ChatResponse, DocResponse, KillSwitchResponse, RunNowResponse } from '../types.js';
 
@@ -119,12 +121,18 @@ export function orgRoutes(app: FastifyInstance, s: Services): void {
   app.post('/orgs/:orgId/agents/:agentId/chat', async (req): Promise<ChatResponse> => {
     const { o, agent } = agentOf(req);
     const input = body(req, q.chat);
+    const attachments = confineOwnerAttachments(s, o, input.attachments);
     // The UI's agent chat keeps its history; messaging gateways thread through issues instead.
-    return s.runtime.chat(o.id, agent.id, input.message, { issueId: input.issueId ?? null, history: true });
+    // The message keeps its own copies of the files, so the staged uploads go once it is stored.
+    try {
+      return await s.runtime.chat(o.id, agent.id, input.message, { issueId: input.issueId ?? null, history: true, attachments });
+    } finally {
+      discardStaged(s, o, attachments);
+    }
   });
   app.get('/orgs/:orgId/agents/:agentId/chat', async (req): Promise<ChatHistoryResponse> => {
     const { o, agent } = agentOf(req);
-    return { messages: s.runtime.chatHistory(o.id, agent.id, query(req, q.chatHistoryQ)) };
+    return { messages: s.runtime.chatHistory(o.id, agent.id, query(req, q.chatHistoryQ)).map((m) => chatMessageDto(s, o, m)) };
   });
   app.delete('/orgs/:orgId/agents/:agentId/chat', async (req): Promise<ChatHistoryResponse> => {
     const { o, agent } = agentOf(req);

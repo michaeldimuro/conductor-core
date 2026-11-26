@@ -79,21 +79,21 @@ export function heuristicExtract(
     list.push({ ...item, content: clip(item.content, 500) });
   };
 
-  // Lessons from tool failures, stronger when the same tool later succeeded.
+  // Lessons from tool failures — only when the same tool later succeeded, so there is a fix to remember.
+  // A bare unresolved error teaches nothing and would only sit in the owner's review queue.
   steps.forEach((s, i) => {
     if (s.kind !== 'tool_error') return;
     const name = s.name ?? 'tool';
     const laterCallIdx = steps.findIndex((t, j) => j > i && t.kind === 'tool_call' && t.name === name);
     const fixed = laterCallIdx >= 0 && steps.slice(laterCallIdx + 1).find((t) => t.name === name && t.kind !== 'tool_call')?.kind === 'tool_ok';
-    const fix = fixed ? steps[laterCallIdx] : undefined;
+    if (!fixed) return;
+    const fix = steps[laterCallIdx] as TranscriptStep;
     push(lessons, {
       kind: 'lesson',
-      content: fix
-        ? `${name} failed with "${clip(s.text, 160)}"; it worked with input ${clip(fix.text, 200)}.`
-        : `${name} failed with "${clip(s.text, 160)}" and was not resolved in this run.`,
+      content: `${name} failed with "${clip(s.text, 160)}"; it worked with input ${clip(fix.text, 200)}.`,
       entity: null,
-      confidence: fix ? 0.6 : 0.4,
-      importance: fix ? 0.6 : 0.4,
+      confidence: 0.6,
+      importance: 0.6,
     });
   });
 
@@ -153,7 +153,7 @@ export function heuristicSkillDraft(input: { title: string; taskType?: string | 
     if (lines.length >= 20) break;
   }
   const failures = input.steps.filter((s) => s.kind === 'tool_error').slice(0, 5);
-  const description = clip(`How to handle "${input.taskType || input.title}" tasks, distilled from a completed run.`, 200);
+  const description = clip(`Repeatable steps for "${input.taskType || input.title}" work, distilled from runs that succeeded.`, 200);
   const body = [
     `# ${input.taskType || input.title}`,
     '',

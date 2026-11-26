@@ -7,9 +7,11 @@ import { SYSTEM } from '../contracts/types.js';
 import { errorMessage } from '../shared/errors.js';
 import { parseInput } from './authoring.js';
 import { restoreVersion } from './lifecycle.js';
-import type { SkillCtx } from './store.js';
+import { authorAgentId, type SkillCtx } from './store.js';
 
 export const STALE_AFTER_MS = 60 * 24 * 60 * 60 * 1000;
+/** A draft that never went live (it lost its eval, or was never worth one) is retired after this. */
+export const UNPROVEN_DRAFT_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 const MIN_USES = 5;
 const REGRESSION_POINTS = 20;
 const EDITED_WINDOW = 5;
@@ -178,19 +180,25 @@ export async function recordReview(ctx: SkillCtx, raw: Parameters<NonNullable<Sk
 }
 
 /**
- * Retire: active/draft skills unused for 60 days (by `last_used_at`, falling
- * back to `updated_at`) become deprecated, as do skills superseded by a
- * byte-identical active copy in a wider scope of the same org (a promotion
- * that made the narrower copy redundant).
+ * Delete: active/draft skills unused for 60 days (by `last_used_at`, falling
+ * back to `updated_at`), agent-written drafts that never went live within 14
+ * days, and skills superseded by a byte-identical active copy in a wider scope
+ * of the same org (a promotion that made the narrower copy redundant).
+ * Skills left in the old `deprecated` status are deleted on the way in.
  */
 export async function retireStale(ctx: SkillCtx, now?: number): Promise<string[]> {
   const at = now ?? ctx.kernel.clock.now();
+  const retired: string[] = [];
+  const legacy = ctx.kernel.db.select().from(skills).where(sql`${skills.status} = 'deprecated'`).all() as Skill[];
+  for (const skill of legacy) {
+    await ctx.git.exclusive(() => ctx.writer.remove(skill, SYSTEM, 'deprecated status removed'));
+    retired.push(skill.id);
+  }
   const live = ctx.kernel.db
     .select()
     .from(skills)
     .where(inArray(skills.status, ['active', 'draft']))
     .all();
-  const retired: string[] = [];
   const wider = (s: Skill): Skill | undefined =>
     live.find(
       (o) =>
@@ -198,10 +206,12 @@ export async function retireStale(ctx: SkillCtx, now?: number): Promise<string[]
     );
   for (const skill of live) {
     const idleSince = skill.lastUsedAt ?? skill.updatedAt;
-    const stale = at - idleSince >= STALE_AFTER_MS;
+    const unproven = skill.status === 'draft' && authorAgentId(skill.author) !== null && skill.useCount === 0 && at - skill.updatedAt >= UNPROVEN_DRAFT_AFTER_MS;
+    const stale = unproven || at - idleSince >= STALE_AFTER_MS;
     const by = stale ? undefined : skill.status === 'active' && skill.scope !== 'org' && skill.scope !== 'global' ? wider(skill) : undefined;
     if (!stale && !by) continue;
-    ctx.writer.changeStatus(skill, 'deprecated', SYSTEM, stale ? 'unused_60_days' : 'superseded', stale ? { idleSince } : { supersededBy: by?.id });
+    const reason = unproven ? 'unproven_draft' : stale ? 'unused_60_days' : 'superseded';
+    await ctx.git.exclusive(() => ctx.writer.remove(ctx.store.get(skill.id), SYSTEM, reason, stale ? { idleSince } : { supersededBy: by?.id }));
     retired.push(skill.id);
   }
   return retired;

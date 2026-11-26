@@ -157,6 +157,22 @@ describe.skipIf(!ready)('web console smoke test', () => {
     clean('the issue board');
   });
 
+  it('keeps the filter bar above the board lanes when the Needs you strip shows', async () => {
+    const orgId = services.org.getOrgBySlug(slug)!.id;
+    const stuck = services.work.createIssue(orgId, { title: 'Waiting on the owner' }, OWNER);
+    services.work.escalate(orgId, stuck.id, 'Needs a decision', OWNER);
+    // A short window squeezes the board hardest; the lanes must shrink, never ride up over the filters.
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await page.goto(`${origin}/o/${slug}/issues?view=board`);
+    await page.getByRole('group', { name: 'Needs you' }).waitFor();
+    const bar = (await page.locator('.board-toolbar').boundingBox())!;
+    const board = (await page.locator('.board').boundingBox())!;
+    expect(bar.height).toBeGreaterThan(24);
+    expect(bar.y + bar.height).toBeLessThanOrEqual(board.y);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    clean('the board with the Needs you strip');
+  });
+
   it('renders the approvals inbox with the pending approval', async () => {
     await page.goto(`${origin}/approvals`);
     await page.getByRole('heading', { name: 'Send the launch email' }).waitFor();
@@ -174,8 +190,10 @@ describe.skipIf(!ready)('web console smoke test', () => {
     await expect.poll(() => services.browser.listProfiles(services.org.getOrgBySlug(slug)!.id).map((p) => p.engine)).toEqual(['channel:chrome']);
 
     await page.goto(`${origin}/o/${slug}/agents/${agentSlug}/memory`);
-    await page.getByRole('radio', { name: /Review queue/ }).click();
-    await page.getByText('The review queue is empty').waitFor();
+    // Agents own their memory: no review queue, and MEMORY.md is presented as the agent's snapshot.
+    expect(await page.getByRole('radio', { name: /Review queue/ }).count()).toBe(0);
+    await page.getByRole('radio', { name: 'MEMORY.md' }).click();
+    await page.getByText(/memory snapshot/).waitFor();
 
     await page.goto(`${origin}/o/${slug}/goals`);
     await page.getByRole('heading', { name: 'Goals', level: 1 }).waitFor();

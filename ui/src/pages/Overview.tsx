@@ -12,6 +12,9 @@ import { k, useDirectory, useOrg } from '../lib/org.js';
 import { useQuery } from '../lib/query.js';
 import { lastSeen, markSeen, useLiveRuns, useNeeds, useRecentlyDone } from '../lib/work.js';
 import { initials } from './setup/TeamStep.js';
+import { useTrackers } from '../lib/trackers.js';
+import { TrackerCard } from './Trackers.js';
+import { LiveBrowsers } from '../components/live-browsers.js';
 
 const countGoals = (tree: GoalNode[]): number => tree.reduce((n, g) => n + 1 + countGoals(g.children), 0);
 function goalProgress(n: GoalNode): { open: number; done: number } {
@@ -35,6 +38,22 @@ function Section({ title, count, action, children, id }: { title: string; count?
       </header>
       {children}
     </section>
+  );
+}
+
+/** The org's own trackers (deals, pickups, prospects…): shown only once its agents have built some. */
+/** Shown only while an agent has a browser open. */
+function LiveBrowserSection({ orgId }: { orgId: string }) {
+  return <LiveBrowsers orgId={orgId} wrap={(children) => <Section id="t-browsers" title="Agents in a browser">{children}</Section>} />;
+}
+
+function WorkspaceSection({ orgId, base }: { orgId: string; base: string }) {
+  const q = useTrackers(orgId);
+  if (!q.data?.length) return null;
+  return (
+    <Section id="t-workspace" title="Workspace" action={<Link to={`${base}/trackers`}>All trackers</Link>}>
+      <ul className="trk-tiles trk-tiles-compact">{q.data.slice(0, 4).map((item) => <TrackerCard key={item.tracker.id} item={item} base={base} />)}</ul>
+    </Section>
   );
 }
 
@@ -124,6 +143,9 @@ export function Overview() {
               </ul>
             ) : <p className="today-empty"><Icon name="check" size={15} />You&apos;re all caught up.</p>}
           </Section>
+
+          <WorkspaceSection orgId={org.id} base={base} />
+          <LiveBrowserSection orgId={org.id} />
 
           <Section id="t-done" title="Recently done" count={fresh || undefined} action={<Link to={`${base}/activity`}>Activity log</Link>}>
             {done.data === undefined ? <Loading lines={2} /> : done.data.length ? <DoneDigest issues={done.data} seen={seenRef.current} base={base} /> : <p className="today-empty muted">Nothing finished this week yet. Finished tasks show up here, grouped by agent.</p>}

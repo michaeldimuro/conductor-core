@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { desc, eq } from 'drizzle-orm';
-import { skills, skillVersions } from '../db/schema/index.js';
+import { evalCases, skills, skillUsages, skillVersions } from '../db/schema/index.js';
 import type { Kernel } from '../contracts/kernel.js';
 import type { Skill, SkillVersion } from '../contracts/rows.js';
 import type { Actor, SkillEvalResult } from '../contracts/types.js';
@@ -293,6 +293,55 @@ export class SkillWriter {
     return next;
   }
 
+  /**
+   * Delete a skill outright: its folder goes in one git commit (so the content stays recoverable
+   * from history), then the `skills` row and everything hanging off it (versions, usages, eval
+   * cases). There is no retired-but-present state. Returns the row as it was. Callers must hold
+   * `git.exclusive`.
+   */
+  async remove(skill: Skill, actor: Actor, reason: string, data: Record<string, unknown> = {}): Promise<Skill> {
+    const { kernel, git } = this;
+    const dir = skill.path;
+    git.rel(dir); // refuses anything outside the conductor home
+    await git.ensureRepo();
+    this.busy.add(dir);
+    try {
+      let commitSha: string;
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        commitSha = await git.commit({
+          dir,
+          author: authorOf(actor),
+          subject: `skill(${skill.scope}/${skill.name}): delete`,
+          body: reason,
+          trailers: { 'Conductor-Skill': skill.id, 'Conductor-Version': String(skill.version), 'Conductor-Run': actor.runId ?? null },
+        });
+      } catch (e) {
+        await git.discard(dir, true);
+        throw e;
+      }
+      kernel.db.transaction((tx) => {
+        tx.delete(evalCases).where(eq(evalCases.skillId, skill.id)).run();
+        tx.delete(skillUsages).where(eq(skillUsages.skillId, skill.id)).run();
+        tx.delete(skillVersions).where(eq(skillVersions.skillId, skill.id)).run();
+        tx.delete(skills).where(eq(skills.id, skill.id)).run();
+      });
+      kernel.audit.record({
+        orgId: skill.orgId,
+        actor,
+        action: 'skill.deleted',
+        entityKind: 'skill',
+        entityId: skill.id,
+        runId: actor.runId ?? undefined,
+        data: { name: skill.name, scope: skill.scope, scopeId: skill.scopeId, version: skill.version, previousStatus: skill.status, author: authorOf(actor), reason, commitSha, ...data },
+      });
+      kernel.bus.emit('skill.changed', { orgId: skill.orgId, skillId: skill.id, status: 'deleted' });
+      return skill;
+    } finally {
+      this.busy.delete(dir);
+    }
+  }
+
   /** Audit `skill.changed` (with author and run) and emit the event. */
   announce(skill: Skill, actor: Actor, info: { change: string; runId: string | null; issueId: string | null; data?: Record<string, unknown> }): void {
     this.kernel.audit.record({
@@ -311,9 +360,12 @@ export class SkillWriter {
 
 /* ── status policies ── */
 
-/** Agent writes and imports: blocked content is quarantined; a quarantined skill stays so until a human steps in. */
+/**
+ * Agent writes and imports: blocked content is quarantined. A clean rewrite of a quarantined skill
+ * lifts the quarantine back to draft, which then goes through the eval gate like any new skill.
+ */
 export const agentWriteStatus = ({ prev, blocked }: { prev: SkillStatus | null; blocked: boolean }): SkillStatus => {
-  if (blocked || prev === 'quarantined') return 'quarantined';
+  if (blocked) return 'quarantined';
   return prev === 'active' ? 'active' : 'draft';
 };
 

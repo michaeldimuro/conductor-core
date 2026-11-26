@@ -10,6 +10,7 @@ import { dateOnly, fromDateInput, humanize, toDateInput } from '../lib/format.js
 import { k, useDirectory, useOrg, type Directory } from '../lib/org.js';
 import { Icon } from '../components/icons.js';
 import { useAction, useQuery } from '../lib/query.js';
+import { GoalProgress, MetricFields, metricDraft, metricInput } from '../components/goal-metric.js';
 
 const GOAL_STATUSES = ['proposed', 'active', 'achieved', 'abandoned'] as const;
 const LEVELS = [{ value: 'org', label: 'Organization' }, { value: 'dept', label: 'Department' }, { value: 'agent', label: 'Agent' }] as const;
@@ -34,10 +35,12 @@ function GoalForm({ onClose, goal, parent, tree, dir }: { onClose: () => void; g
   const [target, setTarget] = useState(goal?.target ?? '');
   const [weight, setWeight] = useState(String(goal?.weight ?? 1));
   const [due, setDue] = useState(toDateInput(goal?.due));
+  const [metricState, setMetricState] = useState(() => metricDraft(goal));
   const save = useAction(async () => {
     const input: CreateGoalInput = {
       title: title.trim(), description, parentGoalId: parentId || null, level, deptId: level === 'org' ? null : deptId || null,
       ownerAgentId: owner || null, successMetric: metric, target, weight: Number(weight) || 1, due: fromDateInput(due),
+      ...metricInput(metricState),
     };
     if (goal) await api.updateGoal(org.id, goal.id, input);
     else await api.createGoal(org.id, input);
@@ -75,6 +78,7 @@ function GoalForm({ onClose, goal, parent, tree, dir }: { onClose: () => void; g
         </Field>
         <Field label="Weight" hint="Higher weights sort first in agent inboxes."><input type="number" min="0" max="1000" step="0.1" value={weight} onChange={(e) => setWeight(e.target.value)} /></Field>
         <Field label="Due"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+        <MetricFields orgId={org.id} value={metricState} onChange={setMetricState} />
       </div>
     </FormShell>
   );
@@ -118,6 +122,7 @@ function GoalSheet({ goal, node, onClose, onEdit, onAdd, open }: { goal: Goal | 
             <div><dt>Owner</dt><dd className="truncate">{dir.agentName(g.ownerAgentId, 'None')}</dd></div>
             <div><dt>Due</dt><dd>{g.due ? dateOnly(g.due) : 'None'}</dd></div>
           </dl>
+          <GoalProgress goal={g} pace={node?.pace} />
           {g.successMetric || g.target ? <p className="dim">Measured by {[g.successMetric, g.target].filter(Boolean).join(': ')}</p> : null}
           <Segmented label="Status" value={g.status} onChange={(v) => void setStatus.run(v)} options={GOAL_STATUSES.map((st) => ({ value: st, label: humanize(st) }))} />
           {tasks.length ? (
@@ -159,6 +164,7 @@ function Node({ node, dir, onEdit, onAdd, onOpen, open }: { node: GoalNode; dir:
             {g.deptId ? <Chip>{dir.dept(g.deptId)?.name ?? 'Department'}</Chip> : null}
           </div>
           {(() => { const h = goalHealth(g, open); return h ? <p className={`goal-health goal-health-${h.tone}`}>{h.text}</p> : null; })()}
+          <GoalProgress goal={g} pace={node.pace} />
           {g.description ? <p className="dim prose goal-desc">{g.description}</p> : null}
           <p className="row muted">
             {g.successMetric || g.target ? <span>{[g.successMetric, g.target].filter(Boolean).join(': ')}</span> : null}

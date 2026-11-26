@@ -70,7 +70,7 @@ function History({ skill, versions }: { skill: Skill; versions: SkillVersion[] }
   );
 }
 
-function Detail({ skillId }: { skillId: string }) {
+function Detail({ skillId, onDeleted }: { skillId: string; onDeleted: () => void }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const detail = useQuery(k(org.id, 'skill', skillId), () => api.readSkill(org.id, skillId), { events: ['skill.'] });
@@ -80,6 +80,10 @@ function Detail({ skillId }: { skillId: string }) {
   const activate = useAction((force: boolean) => api.activateSkill(org.id, skillId, { force }), { ...inv, success: 'Skill is active', quiet: true });
   const evaluate = useAction(() => api.evaluateSkill(org.id, skillId), { ...inv, success: (r) => (r.passed ? `Beat the baseline (${pct(r.score)})` : `Did not beat the baseline (${pct(r.score)})`) });
   const setStatus = useAction((status: Skill['status']) => api.setSkillStatus(org.id, skillId, status), inv);
+  const remove = useAction(async () => {
+    await api.deleteSkill(org.id, skillId);
+    onDeleted();
+  }, { ...inv, success: 'Skill deleted' });
   const promote = useAction(async (toScope: Skill['scope']) => {
     const res = await api.promoteSkill(org.id, skillId, toScope);
     toast(res.approval ? 'Promotion sent for approval' : `Promoted to ${SCOPE_LABEL[toScope].toLowerCase()} scope`, 'ok');
@@ -105,9 +109,8 @@ function Detail({ skillId }: { skillId: string }) {
               </ul>
             ) : null}
             <div className="row">
-              {skill.status === 'draft' || skill.status === 'deprecated' ? <Button icon="check" variant="primary" busy={activate.busy} onClick={() => void activate.run(false)}>Activate</Button> : null}
+              {skill.status === 'draft' ? <Button icon="check" variant="primary" busy={activate.busy} onClick={() => void activate.run(false)}>Activate</Button> : null}
               <Button busy={evaluate.busy} onClick={() => void evaluate.run()}>{evaluate.busy ? 'Evaluating…' : 'Run eval'}</Button>
-              {skill.status === 'active' ? <ConfirmButton icon="archive" label="Deprecate" title={`Deprecate ${skill.name}`} confirmLabel="Deprecate" message="Agents stop loading this skill. You can activate it again later." onConfirm={() => setStatus.run('deprecated')} /> : null}
               {skill.status === 'quarantined' ? <Button icon="archive" onClick={() => void setStatus.run('draft')}>Release to draft</Button> : null}
               {WIDER[skill.scope].length > 0 ? (
                 <select aria-label="Promote to a wider scope" value="" disabled={promote.busy} onChange={(e) => e.target.value && void promote.run(e.target.value as Skill['scope'])} style={{ width: 'auto' }}>
@@ -115,6 +118,8 @@ function Detail({ skillId }: { skillId: string }) {
                   {WIDER[skill.scope].map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}
                 </select>
               ) : null}
+              <ConfirmButton icon="remove" variant="quiet" danger label="Delete" title={`Delete ${skill.name}`} confirmLabel="Delete skill"
+                message="Agents stop loading this skill and it is removed with its history, usage and eval cases. The content stays recoverable from the skills git history." onConfirm={() => remove.run()} />
             </div>
             {activate.error ? (
               <div className="note note-stop" role="alert">
@@ -142,7 +147,7 @@ function Detail({ skillId }: { skillId: string }) {
 export function SkillModal({ skill, onClose }: { skill: Skill | null; onClose: () => void }) {
   return (
     <Modal open={skill !== null} onClose={onClose} title={skill?.name ?? 'Skill'} wide>
-      {skill ? <Detail key={skill.id} skillId={skill.id} /> : null}
+      {skill ? <Detail key={skill.id} skillId={skill.id} onDeleted={onClose} /> : null}
     </Modal>
   );
 }

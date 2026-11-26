@@ -1,10 +1,10 @@
 import { useState } from 'react';
+import { BrandMark, CatalogBrowser, CatalogCard } from '../../components/catalog.js';
 import { InstallConnector, useCatalog, useConnectors } from '../../components/connectors.js';
 import { Icon } from '../../components/icons.js';
 import { Button, Chip, Empty, Load, Modal, Status } from '../../components/ui.js';
 import { api } from '../../lib/api.js';
 import type { ConnectorTemplate, Skill } from '../../lib/api.js';
-import { humanize } from '../../lib/format.js';
 import { k, useDirectory, useOrg } from '../../lib/org.js';
 import { invalidate, useAction, useQuery } from '../../lib/query.js';
 import { SkillForm } from '../Skills.js';
@@ -21,40 +21,16 @@ export function Toggle({ label, checked, onChange, disabled }: { label: string; 
   );
 }
 
-export function CatalogCard({ t, installed, recommended, onInstall }: { t: ConnectorTemplate; installed: boolean; recommended?: boolean; onInstall: () => void }) {
-  return (
-    <li className={`cat-card${recommended ? ' cat-card-rec' : ''}`}>
-      <div className="row row-tight">
-        <span className="tile-glyph" aria-hidden="true"><Icon name="connectors" size={15} /></span>
-        <strong className="grow truncate">{t.name}</strong>
-        {recommended ? <Chip tone="info">For you</Chip> : null}
-      </div>
-      <p className="muted cat-card-desc">{t.description}</p>
-      <div className="row row-tight cat-card-foot">
-        <Chip>{humanize(t.kind)}</Chip>
-        {t.requiredSecrets.length ? <Chip><Icon name="key" size={11} />Needs a key</Chip> : null}
-        <span className="grow" />
-        {installed ? <span className="status status-go"><Icon name="check" size={14} />Installed</span> : <Button small icon="add" onClick={onInstall}>Install</Button>}
-      </div>
-    </li>
-  );
-}
-
 export function ConnectorsStep() {
   const { org } = useOrg();
   const setup = useSetup();
   const catalog = useCatalog();
   const installed = useConnectors(org.id);
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
   const [install, setInstall] = useState<{ template: ConnectorTemplate | null } | null>(null);
   const [defaults, setDefaults] = useState<string[]>(org.defaultConnectors);
   const recommended = new Set(setup.draft?.connectors ?? []);
   const installedIds = new Set((installed.data ?? []).map((c) => c.templateId).filter(Boolean));
-  const needle = search.trim().toLowerCase();
   const all = catalog.data ?? [];
-  const categories = [...new Set(all.map((t) => t.category))];
-  const shown = all.filter((t) => (!category || t.category === category) && (!needle || `${t.name} ${t.description} ${t.id}`.toLowerCase().includes(needle)));
   const recs = all.filter((t) => recommended.has(t.id));
   const save = useAction(async () => {
     if (defaults.join() !== org.defaultConnectors.join()) {
@@ -79,7 +55,7 @@ export function ConnectorsStep() {
           <ul className="setup-list">
             {installed.data!.map((c) => (
               <li key={c.id} className="setup-row">
-                <span className="setup-row-icon" aria-hidden="true"><Icon name="connectors" size={16} /></span>
+                <BrandMark templateId={c.templateId} name={c.name} size={32} />
                 <div className="grow"><strong>{c.name}</strong> <Status value={c.status} />{c.lastError ? <p className="muted">{c.lastError}</p> : null}</div>
                 <Toggle label="Every agent" checked={defaults.includes(c.id)} onChange={(on) => setDefaults(on ? [...defaults, c.id] : defaults.filter((x) => x !== c.id))} />
               </li>
@@ -89,22 +65,13 @@ export function ConnectorsStep() {
         </section>
       ) : null}
 
-      <section className="stack">
-        <div className="setup-toolbar">
-          <h2 className="section-title grow"><Icon name="catalog" size={15} />Catalog</h2>
-          <input className="toolbar-search" type="search" data-search placeholder="Search connectors" aria-label="Search connectors" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <Button icon="add" variant="quiet" onClick={() => setInstall({ template: null })}>Custom MCP server</Button>
-        </div>
-        {categories.length > 1 ? (
-          <div className="filter-chips" role="group" aria-label="Category">
-            <button type="button" aria-pressed={!category} onClick={() => setCategory('')}>All</button>
-            {categories.map((c) => <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(category === c ? '' : c)}>{humanize(c)}</button>)}
-          </div>
-        ) : null}
-        <Load q={catalog} empty={<Empty icon="catalog" title="The catalog is empty"><p>Add a custom MCP server instead.</p></Empty>}>
-          {() => (shown.length ? <ul className="cat-grid">{shown.map((t) => <CatalogCard key={t.id} t={t} recommended={recommended.has(t.id)} installed={installedIds.has(t.id)} onInstall={() => setInstall({ template: t })} />)}</ul> : <Empty icon="search" title="Nothing matches" />)}
-        </Load>
-      </section>
+      <Load q={catalog} empty={<Empty icon="catalog" title="The catalog is empty"><p>Add a custom MCP server instead.</p></Empty>}>
+        {() => (
+          <CatalogBrowser templates={all} installedIds={installedIds} recommended={recommended} onInstall={(t) => setInstall({ template: t })}
+            searchLabel="Search connectors" heading="Catalog" onCustom={() => setInstall({ template: null })}
+            action={<Button icon="add" variant="quiet" onClick={() => setInstall({ template: null })}>Custom MCP server</Button>} />
+        )}
+      </Load>
       <InstallConnector open={install !== null} onClose={() => { setInstall(null); invalidate(k(org.id, 'connector')); }} template={install?.template} />
       <StepActions skip busy={save.busy} onContinue={() => void save.run()} />
     </div>
@@ -131,7 +98,7 @@ export function SkillsStep() {
   return (
     <div className="stack-lg">
       <div className="setup-toolbar">
-        <p className="dim grow">Turn a skill on for every agent, or leave it for agents to load when a task calls for it. Agents also write their own skills after repeated work; those arrive as drafts for you to review.</p>
+        <p className="dim grow">Turn a skill on for every agent, or leave it for agents to load when a task calls for it. Agents also write and refine their own skills from repeated work; those go live on their own.</p>
         <Button icon="add" onClick={() => setCreating(true)}>Write or import a skill</Button>
       </div>
       <Load q={skills} empty={(

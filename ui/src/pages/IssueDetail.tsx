@@ -301,6 +301,13 @@ export function IssueDetail() {
             <div className="stack">
               {issue.body ? <Markdown text={issue.body} /> : <p className="muted">No description.</p>}
               {issue.expectedOutput ? <div><h3>Expected output</h3><Markdown text={issue.expectedOutput} className="dim" /></div> : null}
+              {issue.checks?.length ? (
+                <div>
+                  <h3>Acceptance checks</h3>
+                  <p className="muted">Checked by Conductor before the work can count as done.</p>
+                  <ol className="dim">{issue.checks.map((c, i) => <li key={i}>{c.label} <Chip>{c.kind === 'children_done' ? 'child issues done' : c.kind === 'tracker' ? `tracker ${c.tracker}` : c.kind === 'artifact' ? (c.pattern ? `file ${c.pattern}` : 'a file') : 'cited evidence'}</Chip></li>)}</ol>
+                </div>
+              ) : null}
               <TaskFiles orgId={org.id} issueId={issue.id} onOpen={openFile} />
             </div>
           </Panel>
@@ -338,6 +345,7 @@ export function IssueDetail() {
                 <div><dt>Reviewer</dt><dd>{dir.agentName(issue.reviewerAgentId, 'You')}</dd></div>
                 <div><dt>Goal</dt><dd>{goal ? <Link to={`${base}/issues?goal=${goal.id}`}>{goal.title}</Link> : 'None'}</dd></div>
                 <div><dt>Task type</dt><dd>{issue.taskType ?? 'None'}</dd></div>
+                {issue.due ? <div><dt>Due</dt><dd>{issue.due < Date.now() && issue.status !== 'done' && issue.status !== 'cancelled' ? <Chip tone="stop">Overdue · {dateTime(issue.due)}</Chip> : dateTime(issue.due)}</dd></div> : null}
                 <div><dt>Labels</dt><dd className="row row-tight">{issue.labels.length ? issue.labels.map((l) => <Chip key={l}>{l}</Chip>) : 'None'}</dd></div>
                 <div><dt>Created</dt><dd>{dateTime(issue.createdAt)} by {issue.creatorKind === 'human' ? 'you' : dir.agentName(issue.creatorId, 'Conductor')}</dd></div>
                 {issue.reviewOutcome ? <div><dt>Review</dt><dd><Status value={issue.reviewOutcome} />{issue.reworkCount ? `, ${issue.reworkCount} rework` : ''}</dd></div> : null}

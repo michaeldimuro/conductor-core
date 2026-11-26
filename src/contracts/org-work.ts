@@ -215,12 +215,19 @@ export interface CreateGoalInput {
   target?: string;
   weight?: number;
   due?: number | null;
+  unit?: string;
+  startValue?: number | null;
+  targetValue?: number | null;
+  currentValue?: number | null;
+  metricSource?: { trackerId: string; field?: string; stages?: string[] } | null;
 }
 
 export interface GoalNode {
   goal: Goal;
   children: GoalNode[];
   issueCounts: { open: number; done: number };
+  /** Measured progress and pace against the due date (see work/goal-progress). */
+  pace?: import('../work/goal-progress.js').GoalPace;
 }
 
 export interface CreateIssueInput {
@@ -238,6 +245,10 @@ export interface CreateIssueInput {
   blockedBy?: string[];
   labels?: string[];
   playbookId?: string | null;
+  /** Deadline, epoch ms. */
+  due?: number | null;
+  /** Acceptance checks (see work/checks). */
+  checks?: import('../db/schema/work.js').IssueCheck[];
 }
 
 export interface IssueFilter {
@@ -324,6 +335,8 @@ export interface ArtifactFilter {
 export interface WorkService {
   createGoal(orgId: string, input: CreateGoalInput, actor: Actor): Goal;
   updateGoal(orgId: string, goalId: string, patch: Partial<CreateGoalInput> & { status?: Goal['status'] }, actor: Actor): Goal;
+  /** Report where a goal stands (current value, a note, or achieved); see work/goal-progress. */
+  reportGoalProgress?(orgId: string, goalId: string, input: { currentValue?: number; note?: string; status?: 'achieved' }, actor: Actor): Goal;
   getGoal(orgId: string, goalId: string): Goal;
   listGoals(orgId: string, filter?: { ownerAgentId?: string; deptId?: string; status?: Goal['status'] }): Goal[];
   /**

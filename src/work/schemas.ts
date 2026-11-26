@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ISSUE_STATUSES } from '../db/schema/work.js';
+import { checksInput } from './checks.js';
 
 /** Boundary validation for everything the Work context accepts. */
 
@@ -17,6 +18,17 @@ export const goalInput = z.strictObject({
   target: z.string().max(2000).optional(),
   weight: z.number().finite().min(0).max(1000).optional(),
   due: z.number().int().nonnegative().nullish(),
+  /** Measurable target: progress from startValue to targetValue, in unit ("$", "signups"). */
+  unit: z.string().trim().max(40).optional(),
+  startValue: z.number().finite().nullish(),
+  targetValue: z.number().finite().nullish(),
+  currentValue: z.number().finite().nullish(),
+  /** Measure the goal from a tracker: startValue + sum of `field` (or the record count) over `stages`. */
+  metricSource: z.strictObject({
+    trackerId: id,
+    field: z.string().min(1).max(60).optional(),
+    stages: z.array(z.string().min(1).max(60)).min(1).max(20).optional(),
+  }).nullish(),
 });
 
 export const goalPatch = goalInput.partial().extend({
@@ -57,6 +69,10 @@ export const issueInput = z.strictObject({
   blockedBy: z.array(id).max(200).optional(),
   labels: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
   playbookId: id.nullish(),
+  /** Deadline, epoch ms. */
+  due: z.number().int().nonnegative().nullish(),
+  /** Acceptance checks that must pass before the work can be reported done. */
+  checks: checksInput.optional(),
 });
 
 export const issuePatch = issueInput.partial().extend({

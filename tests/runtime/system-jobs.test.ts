@@ -11,7 +11,8 @@ import { createMemoryService, createUtilityModel, LocalHashEmbedder } from '../.
 import { createSkillService } from '../../src/skills/index.js';
 import { JobQueue } from '../../src/runtime/jobs.js';
 import { nextCron, type JobHandler, type Scheduler } from '../../src/runtime/scheduler.js';
-import { registerSystemJobs, SKILL_ADAPT_TASK_TYPE, type SystemJobs } from '../../src/runtime/system-jobs.js';
+import { registerSystemJobs, type SystemJobs } from '../../src/runtime/system-jobs.js';
+import { curatorModel } from '../memory/helpers.js';
 import type { RuntimeDeps } from '../../src/runtime/types.js';
 import type { OrgService, WorkService } from '../../src/contracts/org-work.js';
 import type { MemoryService, SkillService } from '../../src/contracts/services.js';
@@ -28,7 +29,7 @@ interface Rig {
   org: OrgService;
   work: WorkService;
   memory: Record<'consolidate' | 'snapshotScorecards' | 'weeklyReview' | 'reflect', ReturnType<typeof vi.fn>> & Partial<MemoryService>;
-  skills: Record<'retireStale' | 'recordUsage' | 'evaluate' | 'activate' | 'get', ReturnType<typeof vi.fn>> & Partial<SkillService>;
+  skills: Record<'retireStale' | 'recordUsage' | 'evaluate' | 'activate' | 'get' | 'setStatus' | 'delete' | 'consolidate', ReturnType<typeof vi.fn>> & Partial<SkillService>;
   sys: SystemJobs;
   acme: Organization;
   dept: Department;
@@ -57,6 +58,9 @@ function rig(opts: { systemJobs?: boolean; memory?: MemoryService; skills?: Skil
     recordUsage: vi.fn(async () => {}),
     evaluate: vi.fn(),
     activate: vi.fn(async () => ({})),
+    setStatus: vi.fn(async () => ({})),
+    delete: vi.fn(async () => ({})),
+    consolidate: vi.fn(async () => ({ dryRun: false, offline: false, agents: [] })),
     get: vi.fn(),
   } as Rig['skills'];
 
@@ -247,6 +251,8 @@ describe('scheduled system jobs', () => {
 
     await r.fire('sys:skill_retire');
     expect(r.skills.retireStale).toHaveBeenCalledWith(r.k.clock.now());
+    // … followed by consolidating the libraries that changed since their last consolidation, per org.
+    expect(r.skills.consolidate.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining([{ orgId: r.acme.id, onlyChanged: true }, { orgId: globex.id, onlyChanged: true }]));
     expect(r.pending('sys:skill_retire')!.runAt).toBe(nextCron('0 4 * * *', r.k.clock.now()));
 
     r.skills.retireStale.mockRejectedValueOnce(new Error('git is busy'));
@@ -326,14 +332,18 @@ describe('review verdicts feed the learning loop (real work, memory and skills)'
     k.dispose();
   });
 
-  it('edited review → run re-graded, skill usage corrected, the agent is asked to patch its skill (once)', async () => {
+  it('edited review → run re-graded, skill usage corrected, and the agent revises its own skill — no issue, no approval', async () => {
     // The rig builds its own kernel, so the real memory/skills services are bound to it lazily.
     const live: { memory?: MemoryService; skills?: SkillService } = {};
     const lazy = <T extends object>(get: () => T): T => new Proxy({} as T, { get: (_t, p) => Reflect.get(get(), p) as unknown });
     r = rig({ systemJobs: false, memory: lazy(() => live.memory!), skills: lazy(() => live.skills!) });
     k = r.k;
-    const utility = createUtilityModel(k);
-    const skillSvc = createSkillService(k, { org: r.org, approvals: r.governance.approvals, utility });
+    let rev = 0;
+    const utility = curatorModel(() => ({
+      decision: 'revise', name: 'launch-email', reason: 'reviewer correction', whatChanged: `apply the reviewer's note (${++rev})`,
+      body: `# Launch email\n\n## Steps\n1. Draft with a short subject line.\n2. Check the audience (revision ${rev}).\n3. Send for review.\n`,
+    }));
+    const skillSvc = createSkillService(k, { org: r.org, approvals: r.governance.approvals, utility: createUtilityModel(k) });
     live.skills = skillSvc;
     const memory = createMemoryService(k, { utility, embedder: new LocalHashEmbedder(), skills: skillSvc, work: r.work, org: r.org });
     live.memory = memory;
@@ -349,15 +359,16 @@ describe('review verdicts feed the learning loop (real work, memory and skills)'
       k.db.insert(runs).values({ id: runId, orgId: r.acme.id, agentId: r.ada.id, issueId: issue.id, trigger: 'assignment', status: 'succeeded', outcome: 'completed', costUsd: 0.1, steps: 3, createdAt: k.clock.now() }).run();
       expect(r.work.checkout(r.acme.id, issue.id, runId)).toBe(true);
       r.work.release(r.acme.id, issue.id, runId, { status: 'in_review' });
-      const reflection = await memory.reflect(r.acme.id, runId);
+      const reflection = await memory.reflect(r.acme.id, runId, { skillIds: [skill.id] });
       expect(reflection.grade.reviewOutcome).toBe('pending');
       await skillSvc.recordUsage({ orgId: r.acme.id, runId, agentId: r.ada.id, skillIds: [skill.id], success: reflection.grade.success, humanEdited: false, costUsd: 0.1, steps: 3 });
       k.clock.advance(60_000);
       return { issue, runId };
     };
-    const patchIssues = () => r.work.listIssues(r.acme.id, { label: `skill:${skill.id}` });
+    const curated = () => k.audit.query({ orgId: r.acme.id, action: 'skill.curated' });
 
     const first = await reviewedWork(1);
+    expect(utility.prompts).toHaveLength(0); // followed as written, before any review: nothing to evaluate
     r.work.review(r.acme.id, first.issue.id, 'edited', 'Shorter subject line, please.', OWNER);
     await r.sys.idle();
 
@@ -365,49 +376,88 @@ describe('review verdicts feed the learning loop (real work, memory and skills)'
     expect(k.db.select().from(skillUsages).where(eq(skillUsages.runId, first.runId)).get()).toMatchObject({ humanEdited: true, success: true });
     const lessons = memory.list(r.acme.id, { kind: 'lesson', scope: 'agent', scopeId: r.ada.id });
     expect(lessons.some((m) => m.content.includes('Shorter subject line'))).toBe(true);
-    // Adapt: the agent is asked to patch the skill a human had to correct.
-    expect(patchIssues()).toHaveLength(1);
-    expect(patchIssues()[0]).toMatchObject({ assigneeAgentId: r.ada.id, taskType: SKILL_ADAPT_TASK_TYPE, status: 'todo' });
-    expect(patchIssues()[0]!.title).toContain(`Patch skill "launch-email"`);
-    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.patch_requested' })).toHaveLength(1);
+    // Adapt: the agent weighed the correction against its skill and revised it itself.
+    expect(utility.prompts.at(-1)).toContain('Shorter subject line');
+    expect(curated()).toHaveLength(1);
+    expect(curated()[0]).toMatchObject({ entityId: first.runId, data: { decision: 'revise', name: 'launch-email', applied: true } });
+    const candidate = skillSvc.history(skill.id)[0]!;
+    expect(candidate).toMatchObject({ version: 2, author: `agent:${r.ada.id}`, runId: first.runId });
+    expect(candidate.message).toMatch(/^self-evaluation \(human_correction\)/);
+    expect(r.pending(`skilleval:${skill.id}:v2`)).toMatchObject({ kind: 'skill_eval' }); // goes live after its evaluation
+    expect(r.work.listIssues(r.acme.id, { label: `skill:${skill.id}` })).toHaveLength(0); // no "patch skill" issue
+    expect(r.governance.approvals.list(r.acme.id)).toHaveLength(0);
 
-    // A second corrected result while the request is open does not file another one…
+    // A rejected result is learned from the same way …
     const second = await reviewedWork(2);
     r.work.review(r.acme.id, second.issue.id, 'rejected', 'Wrong audience.', OWNER);
     await r.sys.idle();
     expect(k.db.select().from(skillUsages).where(eq(skillUsages.runId, second.runId)).get()).toMatchObject({ success: false, humanEdited: false });
     expect(memory.scorecard(r.acme.id, r.ada.id)).toMatchObject({ runs: 2, successRate: 0.5 });
-    expect(patchIssues()).toHaveLength(1);
+    expect(curated()).toHaveLength(2);
 
-    // …and an accepted review asks for nothing.
+    // … and an accepted review changes nothing.
     const third = await reviewedWork(3);
     r.work.review(r.acme.id, third.issue.id, 'accepted', undefined, OWNER);
     await r.sys.idle();
     expect(k.db.select({ grade: runs.grade }).from(runs).where(eq(runs.id, third.runId)).get()?.grade).toMatchObject({ reviewOutcome: 'accepted', success: true });
-    expect(patchIssues()).toHaveLength(1);
+    expect(curated()).toHaveLength(2);
   });
 
-  it('skill_eval: winners are activated; an undecidable evaluation notifies the owner instead of failing silently', async () => {
+  it('skill_eval never waits on the owner: winners go live, inconclusive or unreplayable changes go live on the agent\'s own evaluation, clear losses stay out', async () => {
     r = rig({ systemJobs: false });
     k = r.k;
     const notes: Array<DomainEvents['notification']> = [];
     k.bus.on('notification', (n) => void notes.push(n));
     r.skills.get.mockReturnValue({ id: 'skl_1', name: 'triage', status: 'draft', author: `agent:${r.ada.id}`, orgId: r.acme.id });
+    const fire = async (result: unknown) => {
+      k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_1', status: 'draft' });
+      expect(r.pending('skilleval:skl_1')).toMatchObject({ kind: 'skill_eval', payload: { skillId: 'skl_1' } });
+      if (result instanceof Error) r.skills.evaluate.mockRejectedValueOnce(result);
+      else r.skills.evaluate.mockResolvedValueOnce(result);
+      await r.fire('skilleval:skl_1');
+    };
 
-    // An agent-authored draft is queued for evaluation.
-    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_1', status: 'draft' });
-    expect(r.pending('skilleval:skl_1')).toMatchObject({ kind: 'skill_eval', payload: { skillId: 'skl_1' } });
+    await fire({ passed: false, needsReview: true, score: 0.4, notes: 'INCONCLUSIVE: file outputs cannot be verified' });
+    expect(r.skills.activate).toHaveBeenLastCalledWith('skl_1', expect.objectContaining({ kind: 'system' }), { selfEvaluated: true });
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.self_activated' })[0]?.data).toMatchObject({ name: 'triage', verdict: 'self_evaluated', why: 'replay inconclusive' });
 
-    r.skills.evaluate.mockResolvedValueOnce({ passed: false, needsReview: true, score: 0.4, notes: 'NEEDS HUMAN REVIEW: file outputs cannot be verified' });
-    await r.fire('skilleval:skl_1');
+    await fire(new Error('skill has no eval case and no originating issue to replay'));
+    expect(r.skills.activate).toHaveBeenCalledTimes(2);
+    expect(r.skills.activate).toHaveBeenLastCalledWith('skl_1', expect.objectContaining({ kind: 'system' }), { selfEvaluated: true });
+
+    await fire({ passed: true, score: 0.9 });
+    expect(r.skills.activate).toHaveBeenLastCalledWith('skl_1', expect.objectContaining({ kind: 'system' }), { selfEvaluated: false });
+
+    await fire({ passed: false, score: 0.2 });
+    expect(r.skills.activate).toHaveBeenCalledTimes(3);
+    expect(r.skills.delete).toHaveBeenCalledWith('skl_1', expect.objectContaining({ kind: 'system' }), 'lost its evaluation (score 0.2)');
+    expect(r.skills.setStatus).not.toHaveBeenCalled();
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.change_rejected' })).toHaveLength(1);
+    expect(notes).toHaveLength(0); // nothing ever lands on the owner
+  });
+
+  it('a shared skill must win its replay: undecidable runs are retried, then the owner is asked once', async () => {
+    r = rig({ systemJobs: false });
+    k = r.k;
+    const notes: Array<DomainEvents['notification']> = [];
+    k.bus.on('notification', (n) => void notes.push(n));
+    r.skills.get.mockReturnValue({ id: 'skl_2', name: 'dept-triage', scope: 'dept', status: 'draft', author: `agent:${r.ada.id}`, orgId: r.acme.id });
+    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_2', status: 'draft' });
+    r.skills.evaluate.mockResolvedValue({ passed: false, needsReview: true, score: 0.4, notes: 'inconclusive' });
+    await r.fire('skilleval:skl_2');
     expect(r.skills.activate).not.toHaveBeenCalled();
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatchObject({ orgId: r.acme.id, kind: 'skill_review', title: 'Skill "triage" needs your review', data: { skillId: 'skl_1' } });
+    for (const t of [2, 3]) {
+      k.clock.advance(6 * 3_600_000 + 1);
+      await r.fire(`skilleval:skl_2:draft:try${t}`);
+    }
+    expect(r.skills.activate).not.toHaveBeenCalled();
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.held_for_evidence' })).toHaveLength(3);
+    expect(notes).toEqual([expect.objectContaining({ kind: 'skill', title: expect.stringContaining('dept-triage') })]);
 
-    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_1', status: 'draft' });
+    // A win still goes live at once.
     r.skills.evaluate.mockResolvedValueOnce({ passed: true, score: 0.9 });
-    await r.fire('skilleval:skl_1');
-    expect(r.skills.activate).toHaveBeenCalledWith('skl_1', expect.objectContaining({ kind: 'system' }));
-    expect(notes).toHaveLength(1);
+    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_2', status: 'draft' });
+    await r.fire('skilleval:skl_2');
+    expect(r.skills.activate).toHaveBeenLastCalledWith('skl_2', expect.objectContaining({ kind: 'system' }), { selfEvaluated: false });
   });
 });

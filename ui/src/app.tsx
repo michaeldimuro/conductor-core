@@ -19,15 +19,20 @@ import { Connectors } from './pages/Connectors.js';
 import { Costs } from './pages/Costs.js';
 import { Goals } from './pages/Goals.js';
 import { IssueDetail } from './pages/IssueDetail.js';
+import { MeetingRoom } from './pages/MeetingRoom.js';
+import { Meetings } from './pages/Meetings.js';
 import { NewOrg } from './pages/NewOrg.js';
 import { OrgChart } from './pages/OrgChart.js';
 import { Overview } from './pages/Overview.js';
 import { RunView } from './pages/RunView.js';
+import { Routines } from './pages/Routines.js';
 import { Settings } from './pages/settings/Settings.js';
 import { Setup } from './pages/setup/Setup.js';
 import { SignIn } from './pages/SignIn.js';
 import { Skills } from './pages/Skills.js';
 import { Takeover } from './pages/Takeover.js';
+import { TrackerPage } from './pages/TrackerPage.js';
+import { Trackers } from './pages/Trackers.js';
 
 function NotFound({ what }: { what: string }) {
   return (
@@ -66,9 +71,14 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
         <Route path="team" element={<Team />} />
         <Route path="issues" element={<Board />} />
         <Route path="issues/:issue" element={<IssueDetail />} />
+        <Route path="routines" element={<Routines />} />
         <Route path="goals" element={<Goals />} />
+        <Route path="trackers" element={<Trackers />} />
+        <Route path="trackers/:tracker" element={<TrackerPage />} />
         <Route path="artifacts" element={<Artifacts />} />
         <Route path="chart" element={<OrgChart />} />
+        <Route path="meetings" element={<Meetings />} />
+        <Route path="meetings/:meetingId" element={<MeetingRoom />} />
         <Route path="agents/:agent" element={<AgentPage />} />
         <Route path="agents/:agent/:tab" element={<AgentPage />} />
         <Route path="runs/:runId" element={<RunView />} />

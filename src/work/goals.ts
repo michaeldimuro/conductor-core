@@ -10,6 +10,25 @@ import { parse, requireAgent, requireOrg, type WorkCtx } from './context.js';
 import { actingAgent } from './permissions.js';
 import { recordRevision } from './revisions.js';
 import { goalFilter, goalInput, goalPatch } from './schemas.js';
+import { goalPace, measureFromTracker } from './goal-progress.js';
+import { trackers } from '../db/schema/index.js';
+import type { GoalMetricSource } from '../db/schema/work.js';
+
+const NUMERIC_FIELD = new Set(['number', 'money', 'percent']);
+
+/** A tracker measuring a goal must exist in the org, and a summed field must be numeric. */
+function checkMetricSource(ctx: WorkCtx, orgId: string, src: GoalMetricSource | null | undefined): GoalMetricSource | null {
+  if (!src) return null;
+  const t = ctx.kernel.db.select().from(trackers).where(and(eq(trackers.orgId, orgId), eq(trackers.id, src.trackerId))).get()
+    ?? ctx.kernel.db.select().from(trackers).where(and(eq(trackers.orgId, orgId), eq(trackers.slug, src.trackerId))).get();
+  if (!t) throw notFound('tracker', src.trackerId);
+  if (src.field) {
+    const f = t.fields.find((x) => x.key === src.field);
+    if (!f || !NUMERIC_FIELD.has(f.type)) throw invalid(`tracker field "${src.field}" must be a number, money or percent field`);
+  }
+  for (const s of src.stages ?? []) if (!t.stages.some((x) => x.key === s)) throw invalid(`tracker "${t.slug}" has no stage "${s}"`);
+  return { trackerId: t.id, ...(src.field ? { field: src.field } : {}), ...(src.stages ? { stages: src.stages } : {}) };
+}
 
 type Level = Goal['level'];
 const LEVEL_RANK: Record<Level, number> = { org: 0, dept: 1, agent: 2 };
@@ -108,11 +127,24 @@ export function createGoal(ctx: WorkCtx, orgId: string, raw: CreateGoalInput, ac
         target: input.target ?? '',
         weight: input.weight ?? 1,
         due: input.due ?? null,
+        unit: input.unit ?? '',
+        startValue: input.startValue ?? null,
+        targetValue: input.targetValue ?? null,
+        currentValue: input.currentValue ?? input.startValue ?? null,
+        metricUpdatedAt: input.currentValue != null ? now : null,
+        metricSource: checkMetricSource(ctx, orgId, input.metricSource),
         createdAt: now,
         updatedAt: now,
       })
       .returning()
       .get();
+    if (row.metricSource) {
+      const v = measureFromTracker(ctx, row);
+      if (v !== null) {
+        ctx.kernel.db.update(goals).set({ currentValue: v, metricUpdatedAt: now }).where(eq(goals.id, row.id)).run();
+        Object.assign(row, { currentValue: v, metricUpdatedAt: now });
+      }
+    }
     const revision = recordRevision(ctx, orgId, 'goal', row.id, row, actor, 'created');
     ctx.kernel.audit.record({
       orgId,
@@ -176,6 +208,11 @@ export function updateGoal(
         target: patch.target ?? current.target,
         weight: patch.weight ?? current.weight,
         due: patch.due !== undefined ? patch.due : current.due,
+        unit: patch.unit ?? current.unit,
+        startValue: patch.startValue !== undefined ? patch.startValue : current.startValue,
+        targetValue: patch.targetValue !== undefined ? patch.targetValue : current.targetValue,
+        ...(patch.currentValue !== undefined ? { currentValue: patch.currentValue, metricUpdatedAt: ctx.now() } : {}),
+        ...(patch.metricSource !== undefined ? { metricSource: checkMetricSource(ctx, orgId, patch.metricSource) } : {}),
         status: patch.status ?? current.status,
         updatedAt: ctx.now(),
       })
@@ -183,6 +220,13 @@ export function updateGoal(
       .returning()
       .get();
     if (!row) throw notFound('goal', goalId);
+    if (row.metricSource && (patch.metricSource !== undefined || patch.startValue !== undefined)) {
+      const v = measureFromTracker(ctx, row);
+      if (v !== null) {
+        ctx.kernel.db.update(goals).set({ currentValue: v, metricUpdatedAt: ctx.now() }).where(eq(goals.id, row.id)).run();
+        Object.assign(row, { currentValue: v });
+      }
+    }
     const revision = recordRevision(ctx, orgId, 'goal', goalId, row, actor, 'updated');
     ctx.kernel.audit.record({
       orgId,
@@ -232,7 +276,7 @@ export function goalTree(ctx: WorkCtx, orgId: string): GoalNode[] {
   const nodes = new Map<string, GoalNode>();
   for (const goal of all) {
     const c = direct.get(goal.id);
-    nodes.set(goal.id, { goal, children: [], issueCounts: { open: c?.open ?? 0, done: c?.done ?? 0 } });
+    nodes.set(goal.id, { goal, children: [], issueCounts: { open: c?.open ?? 0, done: c?.done ?? 0 }, pace: goalPace(goal, ctx.now()) });
   }
   const roots: GoalNode[] = [];
   for (const node of nodes.values()) {

@@ -60,7 +60,7 @@ function exportSkills(
   const out: OrgBundle['skills'] = [];
   const rows = k.db.select().from(skills).where(eq(skills.orgId, orgId)).orderBy(asc(skills.createdAt), sql`rowid`).all();
   for (const row of rows) {
-    if (row.status === 'quarantined' || row.status === 'deprecated') continue;
+    if (row.status === 'quarantined') continue;
     let scopeSlug: string | null = null;
     if (row.scope === 'dept') scopeSlug = deptSlugs.get(row.scopeId ?? '') ?? null;
     else if (row.scope === 'agent') scopeSlug = agentSlugs.get(row.scopeId ?? '') ?? null;

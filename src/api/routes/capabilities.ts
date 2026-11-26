@@ -2,13 +2,14 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Services } from '../../daemon/container.js';
 import type { BrowserProfile, Skill } from '../../contracts/rows.js';
 import { OWNER } from '../../contracts/types.js';
-import { invalid, isConductorError, notFound } from '../../shared/errors.js';
+import { ConductorError, invalid, isConductorError, notFound } from '../../shared/errors.js';
 import { assertOrg, body, orgOf, param, query, resolveAgent, resolveIssue, supported } from '../http.js';
 import * as q from '../schemas/capabilities.js';
 import { optionalBody } from '../schemas/common.js';
+import { connectorOAuthRoutes } from './connector-oauth.js';
 import { memoryBackendRoutes } from './memory-backend.js';
 import type {
-  BrowserProfileDto, BrowserSessionDto, DocResponse, EmbedderStatus, GrantResponse, Ok, PromoteSkillResponse, SkillDiffResponse, SkillEvalCase, TakeoverLinkResponse,
+  BrowserProfileDto, BrowserSessionDto, DocResponse, EmbedderStatus, GrantResponse, Ok, PromoteSkillResponse, SkillConsolidationReport, SkillDiffResponse, SkillEvalCase, TakeoverLinkResponse,
   UtilityModelStatus,
 } from '../types.js';
 
@@ -52,6 +53,13 @@ export function capabilityRoutes(app: FastifyInstance, s: Services): void {
     const t = scopeTarget(oid(req), input.scope, input.scopeId);
     return skills.importSkill(t.orgId, { ...input, scopeId: t.scopeId }, OWNER);
   });
+  /** Consolidate agents' own skills into meaningful, repeatable procedures (`agentId` id or slug; `dryRun` = plan only). */
+  app.post('/orgs/:orgId/skills/consolidate', async (req): Promise<SkillConsolidationReport> => {
+    const orgId = oid(req);
+    const input = body(req, optionalBody(q.skillConsolidate)) ?? {};
+    const agentId = input.agentId ? resolveAgent(s, orgId, input.agentId).id : undefined;
+    return supported(skills.consolidate, 'skill consolidation').call(skills, { orgId, agentId, dryRun: input.dryRun });
+  });
   app.get('/orgs/:orgId/skills/:skillId', async (req) => skills.read(skillOf(req).id));
   app.get('/orgs/:orgId/skills/:skillId/history', async (req) => skills.history(skillOf(req).id));
   app.get('/orgs/:orgId/skills/:skillId/diff', async (req): Promise<SkillDiffResponse> => {
@@ -63,6 +71,10 @@ export function capabilityRoutes(app: FastifyInstance, s: Services): void {
   app.post('/orgs/:orgId/skills/:skillId/activate', async (req) => skills.activate(skillOf(req).id, OWNER, body(req, optionalBody(q.skillActivate))));
   app.post('/orgs/:orgId/skills/:skillId/promote', async (req): Promise<PromoteSkillResponse> => skills.promote(skillOf(req).id, body(req, q.skillPromote).toScope, OWNER));
   app.put('/orgs/:orgId/skills/:skillId/status', async (req) => skills.setStatus(skillOf(req).id, body(req, q.skillStatusBody).status, OWNER));
+  app.delete('/orgs/:orgId/skills/:skillId', async (req): Promise<Ok> => {
+    await skills.delete(skillOf(req).id, OWNER, 'deleted by the owner');
+    return { ok: true };
+  });
 
   /* Eval cases: what `evaluate` replays with and without the skill. */
   app.get('/orgs/:orgId/skills/:skillId/eval-cases', async (req): Promise<SkillEvalCase[]> =>
@@ -135,6 +147,7 @@ export function capabilityRoutes(app: FastifyInstance, s: Services): void {
     connectors.retrustTool(oid(req), param(req, 'connectorId'), param(req, 'toolName'), OWNER);
     return { ok: true };
   });
+  connectorOAuthRoutes(app, s);
   app.get('/orgs/:orgId/connector-grants', async (req) => connectors.listGrants(oid(req), query(req, q.listGrantsQ)));
   app.put('/orgs/:orgId/connectors/:connectorId/grants/:agentId', async (req): Promise<GrantResponse> => {
     const orgId = oid(req);
@@ -168,5 +181,38 @@ export function capabilityRoutes(app: FastifyInstance, s: Services): void {
     const { session, shareUrl, token } = await browser.reissueShare(oid(req), param(req, 'sessionId'), OWNER);
     reply.header('cache-control', 'no-store');
     return { sessionId: session.id, url: shareUrl, path: `/takeover/${token}`, expiresAt: session.expiresAt };
+  });
+
+  // Owner-initiated browser access: see what agents have open, watch one live, or take control at any time.
+  app.get('/orgs/:orgId/browser/live', async (req) => browser.liveBrowsers?.(oid(req)) ?? []);
+  app.post('/orgs/:orgId/browser/live/:runId/take-over', async (req, reply): Promise<TakeoverLinkResponse> => {
+    if (!browser.ownerTakeover) throw new ConductorError('unavailable', 'browser takeover is not available');
+    const { session, shareUrl, token } = await browser.ownerTakeover(oid(req), param(req, 'runId'), OWNER);
+    reply.header('cache-control', 'no-store');
+    return { sessionId: session.id, url: shareUrl, path: `/takeover/${token}`, expiresAt: session.expiresAt };
+  });
+  app.get('/orgs/:orgId/browser/live/:runId/watch', { websocket: true }, (socket, req) => {
+    const orgId = oid(req);
+    const runId = param(req, 'runId');
+    let stop: (() => Promise<void>) | null = null;
+    let closed = false;
+    const send = (msg: unknown) => {
+      // Frames are droppable: a slow link gets fewer frames, not a growing queue.
+      if (socket.readyState === 1 && socket.bufferedAmount < 4 * 1024 * 1024) socket.send(JSON.stringify(msg));
+    };
+    const start = browser.watch ? browser.watch(orgId, runId, { sendFrame: (data, meta) => send({ type: 'frame', data, meta }) }) : Promise.reject(new Error('watching is not available'));
+    void start.then((fn) => {
+      stop = fn;
+      if (closed) void fn().catch(() => {});
+    }).catch((e: unknown) => {
+      send({ type: 'error', message: e instanceof Error ? e.message : String(e) });
+      socket.close(4404, 'no live browser');
+    });
+    const onClose = () => {
+      closed = true;
+      void stop?.().catch(() => {});
+    };
+    socket.on('close', onClose);
+    socket.on('error', onClose);
   });
 }

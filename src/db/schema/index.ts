@@ -5,3 +5,6 @@ export * from './capabilities.js';
 export * from './memory.js';
 export * from './governance.js';
 export * from './reach.js';
+export * from './voice.js';
+export * from './trackers.js';
+export * from './memory-graph.js';

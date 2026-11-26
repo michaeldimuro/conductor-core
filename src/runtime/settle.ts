@@ -4,6 +4,7 @@ import { SYSTEM, type Actor } from '../contracts/types.js';
 import { truncate } from '../shared/util.js';
 import type { RunJournal } from './journal.js';
 import { parkForApprovals, unresolvedApprovals } from './approval-wake.js';
+import { runGate } from '../work/gate.js';
 import type { RuntimeDeps } from './types.js';
 
 const RUNTIME: Actor = { kind: 'system', id: 'runtime' };
@@ -54,6 +55,12 @@ export function settleIssue(k: Kernel, d: RuntimeDeps, journal: RunJournal, s: S
     const waiting = unresolvedApprovals(k, s.orgId, s.issueId, s.agent.id, s.runId);
     if (waiting.length > 0) {
       parkForApprovals(k, d, { orgId: s.orgId, issueId: s.issueId, runId: s.runId, agentId: s.agent.id }, waiting);
+      return;
+    }
+    // The gate: a run that ends without reporting still has to pass the issue's acceptance checks.
+    const gate = runGate(k, work, issue, { actor: agentActor });
+    if (!gate.green) {
+      work.release(s.orgId, s.issueId, s.runId, gate.escalated ? undefined : { status: 'todo' });
       return;
     }
     const needsReview = issue.reviewerAgentId !== null || s.agent.autonomyLevel < 2;

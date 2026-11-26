@@ -1,6 +1,7 @@
 import type { Kernel } from '../../contracts/kernel.js';
 import { ConductorError, invalid } from '../../shared/errors.js';
 import { parseConfig, type HttpConfig, type OpenApiConfig } from '../config.js';
+import { freshAccessToken, withClientId } from '../oauth.js';
 import { SecretResolver } from '../secrets.js';
 import { AuthRequiredError, type CredentialContext, type UpstreamClient } from '../types.js';
 import { connectHttp, connectStdio, discoverAuthUrl } from './mcp.js';
@@ -11,6 +12,8 @@ import { loadSpec, OpenApiUpstream } from './openapi.js';
 export interface Connected {
   client: UpstreamClient;
   resolver: SecretResolver;
+  /** Epoch ms when the credential this connection was opened with expires (OAuth); the pool reconnects before then. */
+  expiresAt?: number;
 }
 
 /**
@@ -35,32 +38,26 @@ function parseUrl(raw: string, what: string): URL {
   return url;
 }
 
-/** Stored OAuth token: a bare access token, or JSON `{ access_token, expires_at }` (epoch seconds or ms). */
-function readOAuthToken(raw: string | null, now: number): string | null {
-  if (!raw) return null;
-  if (!raw.trim().startsWith('{')) return raw.trim();
-  try {
-    const t = JSON.parse(raw) as { access_token?: unknown; expires_at?: unknown };
-    if (typeof t.access_token !== 'string' || !t.access_token) return null;
-    if (typeof t.expires_at === 'number') {
-      const expiresMs = t.expires_at < 1e12 ? t.expires_at * 1000 : t.expires_at;
-      if (expiresMs <= now) return null;
-    }
-    return t.access_token;
-  } catch {
-    return null;
-  }
-}
-
-async function httpUpstream(k: Kernel, config: HttpConfig, resolver: SecretResolver, timeoutMs: number): Promise<UpstreamClient> {
+async function httpUpstream(k: Kernel, config: HttpConfig, resolver: SecretResolver, timeoutMs: number, onExpiry: (at: number) => void): Promise<UpstreamClient> {
   const url = parseUrl(await resolver.value(config.url, 'config.url'), 'connector url');
   const headers = await resolver.map(config.headers, 'config.headers');
   const auth = config.auth;
   const authUrl = () => discoverAuthUrl(url, { clientId: auth?.clientId, scope: auth?.scope });
   if (auth?.type === 'oauth') {
-    const token = readOAuthToken(await resolver.lookup(auth.secretRef ?? 'access_token'), k.clock.now());
-    if (!token) throw new AuthRequiredError('no valid OAuth access token is stored for this connector', await authUrl());
-    headers.Authorization = `Bearer ${token}`;
+    const fresh = await freshAccessToken(k, resolver, withClientId(auth, config), url);
+    if (fresh) {
+      if (fresh.expiresAt !== undefined) onExpiry(fresh.expiresAt);
+      headers.Authorization = `Bearer ${fresh.token}`;
+    } else {
+      // Not signed in: an API key the server also accepts stands in, so OAuth and keys work side by side.
+      const key = auth.apiKeyRef ? await resolver.lookup(auth.apiKeyRef) : null;
+      if (!key) {
+        const alt = auth.apiKeyRef ? `, or add the API key ${auth.apiKeyRef}` : '';
+        throw new AuthRequiredError(`this connector is not signed in (or its sign-in expired): use "Sign in" on the Connectors page${alt}`, await authUrl());
+      }
+      if (auth.apiKeyHeader && auth.apiKeyHeader.toLowerCase() !== 'authorization') headers[auth.apiKeyHeader] = key;
+      else headers.Authorization = `Bearer ${key}`;
+    }
   } else if (auth?.type === 'bearer') {
     const token = (await resolver.lookup(auth.secretRef ?? 'token')) ?? (await resolver.direct());
     if (!token) throw new ConductorError('unavailable', `missing secret "${auth.secretRef ?? 'token'}" for bearer auth`);
@@ -92,6 +89,7 @@ export async function connectUpstream(k: Kernel, cred: CredentialContext, timeou
   const { connector } = cred;
   const resolver = new SecretResolver(k.secrets, cred.authRefs, cred.orgSlug);
   let client: UpstreamClient;
+  let expiresAt: number | undefined;
   switch (connector.kind) {
     case 'mcp_stdio': {
       const config = parseConfig('mcp_stdio', connector.config);
@@ -102,7 +100,7 @@ export async function connectUpstream(k: Kernel, cred: CredentialContext, timeou
       break;
     }
     case 'mcp_http':
-      client = await httpUpstream(k, parseConfig('mcp_http', connector.config), resolver, timeoutMs);
+      client = await httpUpstream(k, parseConfig('mcp_http', connector.config), resolver, timeoutMs, (at) => { expiresAt = at; });
       break;
     case 'composio':
       client = await composioUpstream(parseConfig('composio', connector.config), cred, resolver, timeoutMs);
@@ -116,5 +114,5 @@ export async function connectUpstream(k: Kernel, cred: CredentialContext, timeou
     default:
       throw invalid(`connector kind ${connector.kind} has no upstream`);
   }
-  return { client, resolver };
+  return { client, resolver, ...(expiresAt !== undefined ? { expiresAt } : {}) };
 }

@@ -1,6 +1,8 @@
 import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, resolve, sep } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { textResult } from '../../contracts/tools.js';
+import { chatMessages } from '../../db/schema/index.js';
 import { ID_PREFIX } from '../../shared/ids.js';
 import { invalid, notFound } from '../../shared/errors.js';
 import { ISSUE_FILES_DIR } from '../uploads.js';
@@ -36,6 +38,12 @@ function looksLikeText(file: string): boolean {
  */
 function fromOwner(env: ToolEnv, ctx: ToolCallContext, rel: string[]): boolean {
   const [issueId, scope] = rel;
+  // A file the operator attached to a chat message: `artifacts/<message>/<name>`.
+  if (issueId?.startsWith(`${ID_PREFIX.chatMessage}_`) && rel.length === 2) {
+    const row = env.kernel.db.select({ role: chatMessages.role }).from(chatMessages)
+      .where(and(eq(chatMessages.orgId, ctx.orgId), eq(chatMessages.id, issueId))).get();
+    return row?.role === 'user';
+  }
   if (!issueId?.startsWith(`${ID_PREFIX.issue}_`) || rel.length < 3) return false;
   if (scope === ISSUE_FILES_DIR) return true;
   if (!scope?.startsWith(`${ID_PREFIX.comment}_`)) return false;

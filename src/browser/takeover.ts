@@ -28,6 +28,8 @@ interface LiveTakeover {
   expiresAt: number;
   state: 'pending' | 'active';
   viewer: ViewerLink | null;
+  /** The owner took control unasked: the agent's browser calls wait for hand-back instead of failing. */
+  byOwner?: boolean;
   done: Promise<Outcome>;
   settle: (o: Outcome) => void;
   timer: NodeJS.Timeout;
@@ -158,6 +160,36 @@ export class TakeoverManager {
     });
     const base = this.deps.shareBaseUrl().replace(/\/+$/, '');
     return { session: this.row(sessionId)!, shareUrl: `${base}/takeover/${token}`, token };
+  }
+
+  /**
+   * The owner takes control of a running agent's browser without being asked:
+   * a takeover for that run, a single-use link for the owner's device, and the
+   * run paused until hand-back (or expiry). The agent's browser calls wait for
+   * control to come back instead of failing. An open takeover is re-issued.
+   */
+  async ownerTakeover(orgId: string, runId: string, actor: Actor): Promise<{ session: BrowserSession; shareUrl: string; token: string }> {
+    const rb = this.engine.peek(runId);
+    if (!rb || rb.orgId !== orgId) throw notFound('live browser', runId);
+    const open = this.byRun.get(runId);
+    if (open) return this.reissue(orgId, open.sessionId, actor);
+    const res = await this.create({ orgId, agentId: rb.agentId, runId, issueId: null, reason: 'The owner took control of the browser.' });
+    const t = this.live.get(res.session.id);
+    if (!t) throw conflict('the takeover ended before it started');
+    t.byOwner = true;
+    this.deps.runControl.pauseRun(runId, 'needs_human');
+    void t.done.then(() => this.deps.runControl.resumeRun(runId));
+    this.kernel.audit.record({ orgId, actor, action: 'browser.owner_took_control', entityKind: 'browser_session', entityId: res.session.id, runId });
+    return res;
+  }
+
+  /**
+   * For an owner-initiated takeover: resolves when the owner hands control back (or it ends).
+   * At once otherwise — an agent that asked for a human is already waiting in `request_human`.
+   */
+  async waitForControl(runId: string): Promise<void> {
+    const t = this.byRun.get(runId);
+    if (t?.byOwner) await t.done;
   }
 
   /** End a live takeover without a hand-back (expiry, run ended, shutdown). */

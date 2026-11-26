@@ -7,7 +7,6 @@ import { vacuumInto } from '../db/client.js';
 import type { Kernel } from '../contracts/kernel.js';
 import { blockedOnOwner } from '../work/owner-blocks.js';
 import { sweepStaleWork } from './stale-work.js';
-import type { ReviewRegrade } from '../contracts/services.js';
 import { SYSTEM } from '../contracts/types.js';
 import type { Scheduler } from './scheduler.js';
 import { nextCron } from './scheduler.js';
@@ -22,6 +21,16 @@ const SYSTEM_CRONS: Partial<Record<JobKind, string>> = {
   weekly_review: '0 8 * * 1',
 };
 
+/** The install-level schedule as the owner sees it on the Routines page. `key` is the job's dedupe key suffix (`sys:<key>`). */
+export const SYSTEM_SCHEDULE: ReadonlyArray<{ key: string; name: string; description: string; cron: string }> = [
+  { key: 'governance_sweep', name: 'Governance sweep', description: 'Expires stale approvals, resumes budget-paused agents, reopens work whose wait date has passed and chases idle work.', cron: '*/15 * * * *' },
+  { key: 'dream', name: 'Memory consolidation', description: 'Each agent consolidates what it learned; scorecards are snapshotted.', cron: SYSTEM_CRONS.dream! },
+  { key: 'backup', name: 'Backup', description: `Snapshot of the database; the last ${7} are kept.`, cron: SYSTEM_CRONS.backup! },
+  { key: 'skill_retire', name: 'Skill upkeep', description: 'Retires stale skills and merges overlapping ones.', cron: SYSTEM_CRONS.skill_retire! },
+  { key: 'digest', name: 'Morning digest', description: 'Sends the morning summary of what needs you and what moved.', cron: SYSTEM_CRONS.digest! },
+  { key: 'weekly_review', name: 'Weekly review', description: 'Each organization reviews the week and what its agents learned.', cron: SYSTEM_CRONS.weekly_review! },
+];
+
 const BACKUPS_KEPT = 7;
 
 /**
@@ -30,7 +39,6 @@ const BACKUPS_KEPT = 7;
  */
 const GOVERNANCE_TASK = 'governance_sweep';
 const GOVERNANCE_CRON = '*/15 * * * *';
-const OPEN_ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'] as const;
 export const SKILL_ADAPT_TASK_TYPE = 'skill-adapt';
 
 /** Scheduler hooks the governance context exposes beyond the `Governance` contract. */
@@ -143,6 +151,12 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
   recurring('skill_retire', async () => {
     const retired = await d.skills.retireStale(k.clock.now());
     if (retired.length) k.log.info({ retired: retired.length }, 'retired stale skills');
+    // Keep each agent's library to the procedures worth having (merge overlaps, drop one-offs).
+    if (d.skills.consolidate) {
+      for (const org of d.org.listOrgs()) {
+        await d.skills.consolidate({ orgId: org.id, onlyChanged: true }).catch((err) => k.log.warn({ err, orgId: org.id }, 'skill consolidation failed'));
+      }
+    }
   });
 
   recurring('weekly_review', async () => {
@@ -162,9 +176,9 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
   scheduler.registerHandler('reflect', async (job) => {
     const runId = job.payload.runId as string;
     const orgId = job.orgId!;
-    const reflection = await d.memory.reflect(orgId, runId);
-    const run = k.db.select().from(runs).where(and(eq(runs.id, runId), eq(runs.orgId, orgId))).get();
     const skillIds = (job.payload.skillIds as string[] | undefined) ?? [];
+    const reflection = await d.memory.reflect(orgId, runId, { skillIds });
+    const run = k.db.select().from(runs).where(and(eq(runs.id, runId), eq(runs.orgId, orgId))).get();
     if (run && skillIds.length) {
       await d.skills.recordUsage({
         orgId, runId, agentId: run.agentId, skillIds, success: reflection.grade.success,
@@ -176,7 +190,8 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
   // ── Review verdicts → learning ─────────────────────────────────────────
   // Reflection runs right after the run, before anyone reviewed the work. When the verdict lands the
   // run is re-graded (scorecards read the grade), the usages of the skills it loaded are corrected
-  // (which can auto-revert a regressed version) and the agent is asked to patch a skill a human had to correct.
+  // (which can auto-revert a regressed version), and then the agent revises the skills a human had to
+  // correct — on its own, against its memory of the work, with no issue or approval in between.
   const reviews = new Map<string, Promise<void>>();
   const onReview = (orgId: string, issueId: string): void => {
     if (!d.memory.applyReview) return;
@@ -195,52 +210,77 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     const outcome = regrade.grade.reviewOutcome;
     const res = (await d.skills.recordReview?.({ orgId, runId: regrade.runId, success: regrade.grade.success, humanEdited: outcome === 'edited' })) ?? { updated: [], reverted: [] };
     if (outcome !== 'edited' && outcome !== 'rejected') return;
-    for (const skillId of res.updated) {
-      if (!res.reverted.includes(skillId)) requestSkillPatch(k, d, regrade, skillId, outcome);
-    }
+    if (res.updated.length === 0 || !d.memory.curateAfterReview) return;
+    await d.memory.curateAfterReview(orgId, regrade.runId);
   };
   unsubs.push(k.bus.on('issue.reviewed', (e) => onReview(e.orgId, e.issueId)));
   // The work context reports a verdict as a status change (accepted/edited → done, rejected → todo);
   // `applyReview` is idempotent and ignores issues without a verdict.
   unsubs.push(k.bus.on('issue.updated', (e) => void ((e.status === 'done' || e.status === 'todo') && onReview(e.orgId, e.issueId))));
 
-  // The eval gate: a new draft skill, and a patch to a live skill (a pending candidate version),
-  // are evaluated; winners are activated, everything undecided goes to the owner.
+  // The eval gate: a new draft skill, and a patch to a live skill (a pending candidate version), are
+  // replayed in the sandbox. Nothing here waits for the owner: a win goes live; when the replay cannot
+  // run or cannot decide, the agent's own evaluation that produced the change stands (usage-based
+  // auto-revert is the safety net); only a clear loss keeps a change out.
   /** Version of the patch waiting behind a live skill, if any (the newest version is ahead of the live one). */
   const pendingCandidate = (skill: { id: string; status: string; version: number }): number | null => {
     if (skill.status !== 'active' || typeof d.skills.history !== 'function') return null;
     const newest = d.skills.history(skill.id)[0];
     return newest && newest.version > skill.version && !newest.eval ? newest.version : null;
   };
+  const settle = async (skill: { id: string; orgId: string | null; name: string }, candidate: number | null, verdict: 'won' | 'self_evaluated' | 'lost', why: string): Promise<void> => {
+    const data = { name: skill.name, candidateVersion: candidate, verdict, why };
+    if (verdict === 'lost') {
+      // A draft that lost to "no skill" is deleted; a losing patch simply never replaces the live version.
+      if (candidate === null) await d.skills.delete(skill.id, SYSTEM, `lost its evaluation (${why})`);
+      k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.change_rejected', entityKind: 'skill', entityId: skill.id, data });
+      return;
+    }
+    await d.skills.activate(skill.id, SYSTEM, { selfEvaluated: verdict === 'self_evaluated' });
+    if (verdict === 'self_evaluated') k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.self_activated', entityKind: 'skill', entityId: skill.id, data });
+  };
+  /**
+   * A skill only its author loads may go live on the author's own evaluation (usage-based auto-revert
+   * backs it). A shared skill — department, organization, global — changes how others work, so it must
+   * win its replay: an undecidable replay is retried, and after `SHARED_EVAL_TRIES` the owner is asked once.
+   */
+  const SHARED_EVAL_TRIES = 3;
+  const SHARED_EVAL_RETRY_MS = 6 * 3_600_000;
+  const holdShared = (skill: { id: string; orgId: string | null; name: string; scope: string }, candidate: number | null, why: string, tries: number): void => {
+    const data = { name: skill.name, scope: skill.scope, candidateVersion: candidate, why, tries };
+    k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.held_for_evidence', entityKind: 'skill', entityId: skill.id, data });
+    if (tries < SHARED_EVAL_TRIES) {
+      scheduler.queue.enqueue({
+        kind: 'skill_eval', orgId: skill.orgId, payload: { skillId: skill.id, tries: tries + 1 },
+        dedupeKey: `skilleval:${skill.id}:${candidate ?? 'draft'}:try${tries + 1}`, runAt: k.clock.now() + SHARED_EVAL_RETRY_MS, maxAttempts: 1,
+      });
+      return;
+    }
+    if (skill.orgId) {
+      k.bus.emit('notification', {
+        orgId: skill.orgId, kind: 'skill', title: `Shared skill change needs a look: ${skill.name}`,
+        body: `A change to the ${skill.scope} skill "${skill.name}" could not be verified by replay after ${tries} tries (${why}). It is not live. Activate it from the Skills page if it looks right, or leave it.`,
+        data: { skillId: skill.id, candidateVersion: candidate },
+      });
+    }
+  };
   scheduler.registerHandler('skill_eval', async (job) => {
     const skillId = job.payload.skillId as string;
+    const tries = typeof job.payload.tries === 'number' ? job.payload.tries : 1;
     const skill = d.skills.get(skillId);
     const candidate = pendingCandidate(skill);
     if (skill.status !== 'draft' && candidate === null) return;
-    const what = candidate === null ? `Skill "${skill.name}"` : `The patch (v${candidate}) to skill "${skill.name}"`;
-    const stays = candidate === null ? 'it stays a draft' : `v${skill.version} stays live`;
+    const shared = skill.scope === 'dept' || skill.scope === 'org' || skill.scope === 'global';
+    const unverified = (why: string) => (shared ? holdShared(skill, candidate, why, tries) : settle(skill, candidate, 'self_evaluated', why));
     let result: Awaited<ReturnType<typeof d.skills.evaluate>>;
     try {
       result = await d.skills.evaluate(skillId);
     } catch (err) {
-      // A patch that cannot be evaluated (no eval case, no runner) must not wait unseen behind the live version.
-      if (candidate !== null) {
-        k.bus.emit('notification', {
-          orgId: skill.orgId, kind: 'skill_review', title: `${what} needs your review`,
-          body: `It could not be evaluated (${err instanceof Error ? err.message : String(err)}), so ${stays} until you review it.`,
-          data: { skillId, candidateVersion: candidate },
-        });
-      }
-      throw err;
+      return unverified(`not replayable: ${err instanceof Error ? err.message : String(err)}`);
     }
-    if (result.passed) await d.skills.activate(skillId, SYSTEM);
-    else if (result.needsReview) {
-      k.bus.emit('notification', {
-        orgId: skill.orgId, kind: 'skill_review', title: `${what} needs your review`,
-        body: `Its evaluation could not be decided automatically, so ${stays} until you review it.\n${result.notes ?? ''}`.trim(),
-        data: { skillId, score: result.score, ...(candidate !== null ? { candidateVersion: candidate } : {}) },
-      });
-    }
+    if (result.passed) return settle(skill, candidate, 'won', `score ${result.score}`);
+    if (result.needsReview) return unverified('replay inconclusive');
+    return settle(skill, candidate, 'lost', `score ${result.score}`);
   });
   unsubs.push(k.bus.on('skill.changed', (e) => {
     if (e.status !== 'draft' && e.status !== 'active') return;
@@ -271,49 +311,6 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     },
   };
 }
-
-/**
- * Adapt (skills step 5): a human had to correct work that used one of the agent's own skills, so
- * the agent gets an issue to patch it. One open request per skill; requests never breed requests.
- */
-function requestSkillPatch(k: Kernel, d: RuntimeDeps, regrade: ReviewRegrade, skillId: string, outcome: 'edited' | 'rejected'): void {
-  try {
-    const skill = d.skills.get(skillId);
-    // `skill_manage` only reaches the agent's own scope; wider skills are the owner's / lead's to change.
-    if (skill.status !== 'active' || !skill.orgId) return;
-    if (skill.scope !== 'agent' || skill.scopeId !== regrade.agentId) return;
-    const agent = d.org.findAgent(skill.orgId, regrade.agentId);
-    if (!agent || agent.status === 'terminated') return;
-    const orgId = agent.orgId;
-    const source = d.work.findIssue(orgId, regrade.issueId);
-    if (!source || source.taskType === SKILL_ADAPT_TASK_TYPE) return;
-    const label = `skill:${skill.id}`;
-    if (d.work.listIssues(orgId, { label, status: [...OPEN_ISSUE_STATUSES], limit: 1 }).length > 0) return;
-    const created = d.work.createIssue(
-      orgId,
-      {
-        title: `Patch skill "${skill.name}": the reviewer ${outcome} the result of #${source.number}`.slice(0, 200),
-        body: [
-          `Your work on #${source.number} ("${source.title}") used the skill **${skill.name}** (v${skill.version}) and the reviewer ${outcome === 'edited' ? 'had to edit the result' : 'rejected it'}.`,
-          'Read the review comment on that issue, work out what the skill got wrong or left out, and patch it with `skill_manage` (action `patch`).',
-          'If the skill was not the cause, say so in a comment and close this issue.',
-        ].join('\n\n'),
-        expectedOutput: `The skill "${skill.name}" is patched so the correction is not needed next time, or a comment explains why no change is needed.`,
-        taskType: SKILL_ADAPT_TASK_TYPE,
-        labels: [SKILL_ADAPT_TASK_TYPE, label],
-        assigneeAgentId: agent.id,
-      },
-      SYSTEM,
-    );
-    k.audit.record({
-      orgId, actor: SYSTEM, action: 'skill.patch_requested', entityKind: 'skill', entityId: skill.id, runId: regrade.runId, issueId: created.id,
-      data: { name: skill.name, version: skill.version, reviewOutcome: outcome, sourceIssueId: source.id },
-    });
-  } catch (err) {
-    k.log.warn({ err, skillId }, 'could not request a skill patch');
-  }
-}
-
 
 /** The morning digest: what happened overnight, what it cost, what needs the owner. */
 export function buildDigest(k: Kernel, d: RuntimeDeps, orgId: string, orgName: string): string {

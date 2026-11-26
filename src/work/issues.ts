@@ -14,7 +14,8 @@ import { issueFilter, issueInput, issuePatch } from './schemas.js';
 import { CREATABLE_STATUSES, assertTransition, isClosed, statusForNewHolder } from './status.js';
 
 /**
- * True when every issue listed in `issues.blocked_by` is done. Written against
+ * True when every issue listed in `issues.blocked_by` is closed (done, or
+ * cancelled: a dropped dependency must not hold its dependents forever). Written against
  * the outer table name so the same text works in the checkout UPDATE and in
  * the inbox SELECT. CROSS JOIN pins the join order (blocker ids first, then a
  * primary-key lookup each) — left to itself the planner scans the org's issues.
@@ -22,7 +23,7 @@ import { CREATABLE_STATUSES, assertTransition, isClosed, statusForNewHolder } fr
 export const BLOCKERS_DONE_SQL = `NOT EXISTS (
   SELECT 1 FROM json_each("issues"."blocked_by") AS j
   CROSS JOIN issues AS b ON b.id = j.value
-  WHERE b.org_id = "issues"."org_id" AND b.status <> 'done'
+  WHERE b.org_id = "issues"."org_id" AND b.status NOT IN ('done', 'cancelled')
 )`;
 
 export function getIssue(ctx: WorkCtx, orgId: string, issueId: string): Issue {
@@ -171,6 +172,8 @@ export function createIssue(
         blockedBy,
         labels: [...new Set(input.labels ?? [])],
         playbookId: input.playbookId ?? null,
+        due: input.due ?? null,
+        checks: input.checks ?? [],
         createdAt: now,
         updatedAt: now,
       })
@@ -205,7 +208,7 @@ export type IssueChanges = Partial<
     Issue,
     | 'title' | 'body' | 'expectedOutput' | 'taskType' | 'goalId' | 'projectId' | 'assigneeAgentId'
     | 'reviewerAgentId' | 'status' | 'blockedReason' | 'priority' | 'parentIssueId' | 'blockedBy' | 'labels'
-    | 'playbookId' | 'checkoutLock' | 'checkoutAt' | 'reviewOutcome' | 'reworkCount'
+    | 'playbookId' | 'checkoutLock' | 'checkoutAt' | 'reviewOutcome' | 'reworkCount' | 'due' | 'checks'
   >
 >;
 
@@ -299,6 +302,8 @@ export function updateIssue(
       blockedReason: patch.blockedReason,
     };
     if (patch.labels) changes.labels = [...new Set(patch.labels)];
+    if (patch.due !== undefined) changes.due = patch.due;
+    if (patch.checks !== undefined) changes.checks = patch.checks;
     if (patch.projectId !== undefined) {
       changes.projectId = patch.projectId ? getProject(ctx, orgId, patch.projectId).id : null;
     }

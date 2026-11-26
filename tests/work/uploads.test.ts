@@ -5,6 +5,7 @@ import type { OrgService, WorkService } from '../../src/contracts/org-work.js';
 import type { BuiltinToolProvider } from '../../src/contracts/tools.js';
 import { OWNER } from '../../src/contracts/types.js';
 import { buildTaskPrompt } from '../../src/runtime/prompt.js';
+import { chatMessages } from '../../src/db/schema/index.js';
 import { createTasksToolProvider, createWorkService } from '../../src/work/index.js';
 import { discardStagedUpload, pruneStagedUploads, stageUpload } from '../../src/work/uploads.js';
 import { createTestKernel, type TestKernel } from '../helpers/kernel.js';
@@ -157,5 +158,24 @@ describe('work: files the owner attaches to tasks and comments', () => {
 
     const plain = buildTaskPrompt({ mode: 'issue', issue: issueFor(), orgSlug: f.org.slug, comments: [], files: [] });
     expect(plain).not.toContain('view_attachment');
+  });
+
+  it('view_attachment trusts files the operator attached to a chat message, and nothing posing as one', async () => {
+    const msg = (id: string, role: 'user' | 'agent') => {
+      k.db.insert(chatMessages).values({ id, orgId: f.org.id, agentId: f.dev.id, role, body: 'x', createdAt: Date.now() }).run();
+      const dir = join(k.paths.artifacts(f.org.slug), id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'notes.txt'), 'hello');
+      return join(dir, 'notes.txt');
+    };
+    const mine = await view(msg('chm_01JAAAAAAAAAAAAAAAAAAAAAAA', 'user'));
+    expect(mine.untrusted).toBe(false);
+    expect(JSON.stringify(mine.content)).toContain('hello');
+    expect((await view(msg('chm_01JBBBBBBBBBBBBBBBBBBBBBBB', 'agent'))).untrusted).toBe(true);
+    // A folder named like a message that is not one.
+    const fake = join(k.paths.artifacts(f.org.slug), 'chm_01JCCCCCCCCCCCCCCCCCCCCCCC');
+    mkdirSync(fake, { recursive: true });
+    writeFileSync(join(fake, 'x.txt'), 'x');
+    expect((await view(join(fake, 'x.txt'))).untrusted).toBe(true);
   });
 });

@@ -99,6 +99,7 @@ export class Scheduler {
       const woke = this.lastTick > 0 && now - this.lastTick > WAKE_GAP_MS;
       this.lastTick = now;
 
+      this.fireRoutines(now);
       const due = this.queue.due(100);
       if (woke) {
         // Wake from sleep: each agent has at most ONE overdue heartbeat (dedupe key),
@@ -143,6 +144,39 @@ export class Scheduler {
       this.k.log.error({ err }, 'scheduler tick failed');
     } finally {
       this.ticking = false;
+    }
+  }
+
+  /**
+   * Routines whose time has come wake their agent with the routine's prompt. The wake goes
+   * through the normal queue (capacity, pauses and the kill switch defer it, not drop it).
+   * A one-off is gone once fired; a recurring routine moves to its next time.
+   */
+  private fireRoutines(now: number): void {
+    const routines = this.d.routines;
+    if (!routines) return;
+    for (const r of routines.due(now)) {
+      try {
+        const agent = this.d.org.findAgent(r.orgId, r.agentId);
+        let orgActive = false;
+        try {
+          orgActive = this.d.org.getOrg(r.orgId).status === 'active';
+        } catch {
+          orgActive = false;
+        }
+        if (orgActive && agent && agent.status !== 'terminated') {
+          const what = r.prompt.trim() || r.title;
+          this.wake(r.orgId, r.agentId, {
+            trigger: 'schedule',
+            issueId: r.issueId,
+            triggerNote: r.kind === 'once' ? `Scheduled run: ${r.title}.` : `Routine: ${r.title}.`,
+            prompt: `${r.kind === 'once' ? 'A run scheduled for now' : `Your routine "${r.title}" is due`}. Do this:\n${what}`,
+          });
+        }
+        routines.markFired(r, now);
+      } catch (err) {
+        this.k.log.warn({ err, routineId: r.id }, 'routine failed to fire');
+      }
     }
   }
 

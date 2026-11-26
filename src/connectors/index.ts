@@ -7,6 +7,7 @@ import { ToolCalls } from './calls.js';
 import { connectorCatalog } from './catalog.js';
 import { idSchema, parseWith } from './config.js';
 import { McpEndpoint } from './endpoint.js';
+import { ConnectorOAuth } from './oauth.js';
 import { ConnectorRegistry } from './registry.js';
 import { CONNECTOR_REVISION_KINDS, ConnectorRevisions } from './revisions.js';
 import { ConnectorStore } from './store.js';
@@ -39,6 +40,7 @@ export function createConnectorGateway(kernel: Kernel, deps: ConnectorGatewayDep
     dropOutOfScopeGrants: (orgId, connector, actor) => registry.dropOutOfScopeGrants(orgId, connector, actor),
   });
   const endpoint = new McpEndpoint({ listTools: (ctx) => calls.listTools(ctx), callTool: (ctx, name, args) => calls.callTool(ctx, name, args) }, kernel.log);
+  const oauth = new ConnectorOAuth(kernel, store, (connectorId) => pool.invalidate(connectorId));
   const unsubscribe = registry.subscribe();
   const id = (value: string, what: string) => parseWith(idSchema, value, what);
 
@@ -57,6 +59,10 @@ export function createConnectorGateway(kernel: Kernel, deps: ConnectorGatewayDep
     revisionKinds: CONNECTOR_REVISION_KINDS,
     rollbackRevision: (orgId, entityKind, entityId, revision, actor) => revisions.rollback(id(orgId, 'org id'), entityKind, id(entityId, 'entity id'), revision, actor),
     retrustTool: (orgId, connectorId, toolName, actor) => registry.retrustTool(id(orgId, 'org id'), id(connectorId, 'connector id'), id(toolName, 'tool name'), actor),
+    oauthStart: (orgId, connectorId, redirectUri, actor) => oauth.start(id(orgId, 'org id'), id(connectorId, 'connector id'), redirectUri, actor),
+    oauthFinish: (state, code) => oauth.finish(id(state, 'state'), id(code, 'authorization code')),
+    oauthStatus: (orgId, connectorId) => oauth.status(id(orgId, 'org id'), id(connectorId, 'connector id')),
+    oauthSignOut: (orgId, connectorId, actor) => oauth.signOut(id(orgId, 'org id'), id(connectorId, 'connector id'), actor),
     registerBuiltin: (provider) => access.registerBuiltin(provider),
     listTools: (ctx) => calls.listTools(ctx),
     callTool: (ctx, qualifiedName, args) => calls.callTool(ctx, qualifiedName, args),

@@ -205,6 +205,21 @@ describe('issues', () => {
   });
 });
 
+describe('measured goals and gated issues over HTTP', () => {
+  it('accepts goal metrics and issue deadlines and acceptance checks, and rejects malformed ones', async () => {
+    h.work.createGoal.mockImplementation(((_o: string, input: unknown) => ({ id: 'goal_1', ...(input as object) })) as never);
+    const goal = await call('POST', '/orgs/acme/goals', { title: 'Grow $1k to $10k', unit: '$', startValue: 1000, targetValue: 10000, metricSource: { trackerId: 'deals', field: 'profit', stages: ['sold'] } });
+    expect(goal.statusCode).toBe(200);
+    expect(h.work.createGoal).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ targetValue: 10000, metricSource: { trackerId: 'deals', field: 'profit', stages: ['sold'] } }), expect.anything());
+    expect((await call('POST', '/orgs/acme/goals', { title: 'x', targetValue: 'lots' })).statusCode).toBe(400);
+
+    h.work.createIssue.mockImplementation(((_o: string, input: unknown) => ({ id: 'iss_1', ...(input as object) })) as never);
+    const issue = await call('POST', '/orgs/acme/issues', { title: 'Export', due: 1_800_000_000_000, checks: [{ kind: 'artifact', label: 'CSV', pattern: '*.csv' }] });
+    expect(issue.statusCode).toBe(200);
+    expect((await call('POST', '/orgs/acme/issues', { title: 'x', checks: [{ kind: 'vibes', label: 'good' }] })).statusCode).toBe(400);
+  });
+});
+
 describe('error mapping', () => {
   it('maps ConductorError to its HTTP status and envelope', async () => {
     h.work.createGoal.mockImplementation(() => {
@@ -302,17 +317,24 @@ describe('skills, memory, connectors, browser', () => {
     expect(h.skills.rollback).toHaveBeenCalledWith('skl_a', 2, OWNER);
     await call('POST', '/orgs/acme/skills/skl_a/promote', { toScope: 'org' });
     expect(h.skills.promote).toHaveBeenCalledWith('skl_a', 'org', OWNER);
-    await call('PUT', '/orgs/acme/skills/skl_a/status', { status: 'deprecated' });
-    expect(h.skills.setStatus).toHaveBeenCalledWith('skl_a', 'deprecated', OWNER);
+    await call('PUT', '/orgs/acme/skills/skl_a/status', { status: 'quarantined' });
+    expect(h.skills.setStatus).toHaveBeenCalledWith('skl_a', 'quarantined', OWNER);
+    // there is no in-between "deprecated" state: a skill is deleted outright
+    expect((await call('PUT', '/orgs/acme/skills/skl_a/status', { status: 'deprecated' })).statusCode).toBe(400);
+    const del = await call('DELETE', '/orgs/acme/skills/skl_a');
+    expect(del.statusCode).toBe(200);
+    expect(h.skills.delete).toHaveBeenCalledWith('skl_a', OWNER, 'deleted by the owner');
   });
 
-  it('searches, writes, reviews and forgets memories', async () => {
+  it('searches, writes, corrects and forgets memories; there is no review status to filter or set', async () => {
     await call('GET', '/orgs/acme/memory/search?text=refund%20policy&agentId=ada&kinds=semantic,lesson&limit=5');
     expect(h.memory.search).toHaveBeenCalledWith(h.orgA.id, { text: 'refund policy', agentId: h.agent.id, kinds: ['semantic', 'lesson'], limit: 5 });
     expect((await call('GET', '/orgs/acme/memory/search')).statusCode).toBe(400);
 
-    await call('GET', '/orgs/acme/memory?status=review');
-    expect(h.memory.list).toHaveBeenCalledWith(h.orgA.id, { status: 'review' });
+    await call('GET', '/orgs/acme/memory?status=superseded');
+    expect(h.memory.list).toHaveBeenCalledWith(h.orgA.id, { status: 'superseded' });
+    expect((await call('GET', '/orgs/acme/memory?status=review')).statusCode).toBe(400);
+    expect((await call('PATCH', '/orgs/acme/memory/mem_1', { status: 'review' })).statusCode).toBe(400);
     await call('POST', '/orgs/acme/memory', { scope: 'org', scopeId: h.orgA.id, kind: 'semantic', content: 'Refunds within 30 days' });
     expect(h.memory.write).toHaveBeenCalledWith(h.orgA.id, expect.objectContaining({ content: 'Refunds within 30 days', author: 'owner' }), OWNER);
     await call('PATCH', '/orgs/acme/memory/mem_1', { status: 'active', pinned: true });
@@ -394,5 +416,27 @@ describe('gateways and webhooks CRUD', () => {
     expect((await mk({ url: 'http://127.0.0.1:9999/hook' })).statusCode).toBe(200);
     const foreign = await call('POST', '/orgs/acme/webhooks', { direction: 'in', name: 'x', agentId: h.agentB.id });
     expect(foreign.statusCode).toBe(404);
+  });
+});
+
+describe('connector OAuth sign-in', () => {
+  it('starts sign-in with a redirect back to the origin the owner used', async () => {
+    h.connectors.oauthStart.mockResolvedValue({ authorizationUrl: 'https://vendor.example/authorize?x=1' });
+    const res = await call('POST', `/orgs/${h.orgA.id}/connectors/c1/oauth/start`);
+    expect(res.json()).toEqual({ authorizationUrl: 'https://vendor.example/authorize?x=1' });
+    expect(h.connectors.oauthStart).toHaveBeenCalledWith(h.orgA.id, 'c1', 'http://localhost:80/api/v1/connectors/oauth/callback', OWNER);
+  });
+
+  it('finishes from the vendor redirect without an owner session, and never reflects markup', async () => {
+    h.connectors.oauthFinish.mockResolvedValue({ orgId: h.orgA.id, connectorId: 'c1', name: 'asana' });
+    const ok = await h.api.app.inject({ method: 'GET', url: '/api/v1/connectors/oauth/callback?state=s1&code=c1' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers['content-type']).toContain('text/html');
+    expect(ok.body).toContain('asana is connected');
+    expect(h.connectors.oauthFinish).toHaveBeenCalledWith('s1', 'c1');
+
+    const denied = await h.api.app.inject({ method: 'GET', url: '/api/v1/connectors/oauth/callback?error=access_denied&error_description=%3Cscript%3Ealert(1)%3C%2Fscript%3E' });
+    expect(denied.body).toContain('Sign-in failed');
+    expect(denied.body).not.toContain('<script>alert(1)');
   });
 });

@@ -12,6 +12,9 @@
 .today-main, .today-side { display: grid; gap: 22px; align-content: start; min-width: 0; }
 @media (min-width: 1100px) { .today-grid { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); } }
 .today-section { display: grid; gap: 10px; min-width: 0; }
+/* Every stacked grid on Today gets one shrinkable column, so a long one-line title truncates instead of
+   widening its track past the column and sliding under the side column. */
+.today-main, .today-side, .today-section, .now-list, .goal-mini, .digest, .digest-agent, .digest-items { grid-template-columns: minmax(0, 1fr); }
 .today-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .today-section-head h2 { display: flex; align-items: center; gap: 8px; font-size: 13px; font: 500 11px/1.4 var(--font-code); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
 .today-section-head a { font-size: 13px; font-weight: 500; }
@@ -38,7 +41,7 @@
 .digest-items a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; color: var(--ink-2); font-size: 14px; border-top: 1px solid var(--line-soft); }
 .digest-items li:first-child a { border-top: 0; }
 .digest-items a:hover { color: var(--ink); }
-.digest-items a > .truncate { flex: 1 1 auto; }
+.digest-items a > .truncate { flex: 1 1 auto; min-width: 0; }
 .digest-items a.is-new { color: var(--ink); font-weight: 500; }
 .digest-items .status-icon { color: var(--go); }
 .digest-items .muted { font: 400 11.5px var(--font-code); }
@@ -194,7 +197,7 @@ a.need-title:hover { color: var(--accent-hover); }
 }
 
 /* The board fills the screen height; the list must not stretch with it. */
-.board-page:has(.task-list) { height: auto; grid-template-rows: none; }
+.board-page:has(.task-list) { height: auto; }
 .task-list, .task-rows { align-content: start; }
 .org-alert-short { display: none; }
 
@@ -337,13 +340,6 @@ a.need-title:hover { color: var(--accent-hover); }
   .artifact-toolbar > .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
   .artifact-toolbar > .segmented button { flex: none; }
 }
-
-/* ── Learning that waits on the owner ── */
-.learned-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--r-2); background: var(--glass); border: 1px solid var(--line-soft); color: var(--ink); }
-.learned-row:hover { color: var(--ink); border-color: var(--line); }
-.learned-row > .grow { display: grid; gap: 2px; min-width: 0; }
-.learned-row .muted { font-size: 13px; }
-.need-memory-text { color: var(--ink); }
 
 /* ── Takeover on a phone: the console column never grows past the screen ── */
 .takeover { grid-template-columns: minmax(0, 1fr); }

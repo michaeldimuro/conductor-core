@@ -1,6 +1,22 @@
 import { sqliteTable, text, integer, real, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { organizations } from './org.js';
 
+/** A machine-checkable acceptance check on an issue (see work/checks). */
+export type IssueCheck =
+  | { kind: 'artifact'; label: string; pattern?: string }
+  | { kind: 'tracker'; label: string; tracker: string; stages?: string[]; min?: number }
+  | { kind: 'children_done'; label: string }
+  | { kind: 'evidence'; label: string };
+
+/** A goal measured from a tracker: the sum of a numeric field (or the record count) over some stages. */
+export interface GoalMetricSource {
+  trackerId: string;
+  /** Numeric field to sum; omit to count records. */
+  field?: string;
+  /** Only records in these stages (default: all). */
+  stages?: string[];
+}
+
 export const goals = sqliteTable(
   'goals',
   {
@@ -18,6 +34,14 @@ export const goals = sqliteTable(
     /** Relative weight used to order agent inboxes. */
     weight: real('weight').notNull().default(1),
     due: integer('due'),
+    /** Measurable target: progress runs from `startValue` to `targetValue` (either direction), in `unit`. */
+    unit: text('unit').notNull().default(''),
+    startValue: real('start_value'),
+    targetValue: real('target_value'),
+    currentValue: real('current_value'),
+    metricUpdatedAt: integer('metric_updated_at'),
+    /** When set, `currentValue` = `startValue` + this roll-up of a tracker, kept current as records change. */
+    metricSource: text('metric_source', { mode: 'json' }).$type<GoalMetricSource | null>(),
     status: text('status', { enum: ['proposed', 'active', 'achieved', 'abandoned'] }).notNull().default('active'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
@@ -76,6 +100,10 @@ export const issues = sqliteTable(
     checkoutAt: integer('checkout_at'),
     labels: text('labels', { mode: 'json' }).$type<string[]>().notNull().default([]),
     playbookId: text('playbook_id'),
+    /** Deadline (epoch ms). Overdue and due-soon work is taken first. */
+    due: integer('due'),
+    /** Acceptance checks that must pass before the issue can be reported done. */
+    checks: text('checks', { mode: 'json' }).$type<IssueCheck[]>().notNull().default([]),
     /** Reviewer verdict used by outcome grading: accepted | edited | rejected. */
     reviewOutcome: text('review_outcome', { enum: ['accepted', 'edited', 'rejected'] }),
     reworkCount: integer('rework_count').notNull().default(0),
@@ -121,3 +149,39 @@ export const inboxCursors = sqliteTable('inbox_cursors', {
   orgId: text('org_id').notNull(),
   lastSeenAt: integer('last_seen_at').notNull().default(0),
 });
+
+export const ROUTINE_KINDS = ['recurring', 'once'] as const;
+export type RoutineKind = (typeof ROUTINE_KINDS)[number];
+
+/**
+ * Scheduled work for an agent: a recurring routine (cron, daemon local time) or a
+ * one-off run at a future instant. When it is due the agent is woken with `prompt`
+ * (pinned to `issueId` if set). A one-off is deleted once it has fired.
+ */
+export const routines = sqliteTable(
+  'routines',
+  {
+    id: text('id').primaryKey(),
+    orgId: text('org_id').notNull().references(() => organizations.id),
+    agentId: text('agent_id').notNull(),
+    kind: text('kind', { enum: ROUTINE_KINDS }).notNull(),
+    title: text('title').notNull(),
+    /** What the agent is asked to do when woken. */
+    prompt: text('prompt').notNull().default(''),
+    issueId: text('issue_id'),
+    /** Recurring only: 5-field cron, daemon local time. */
+    cron: text('cron'),
+    /** One-off only: when it runs (epoch ms). */
+    runAt: integer('run_at'),
+    status: text('status', { enum: ['active', 'paused'] }).notNull().default('active'),
+    /** Next fire time; null while paused. */
+    nextRunAt: integer('next_run_at'),
+    lastRunAt: integer('last_run_at'),
+    runCount: integer('run_count').notNull().default(0),
+    creatorKind: text('creator_kind', { enum: ['human', 'agent', 'system'] }).notNull().default('human'),
+    creatorId: text('creator_id'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('routine_org_idx').on(t.orgId), index('routine_due_idx').on(t.status, t.nextRunAt)],
+);

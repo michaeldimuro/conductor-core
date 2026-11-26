@@ -1,6 +1,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
+
+/** Chrome's own UI pages: never a page of the flow, never shown to a viewer. */
+export const isBrowserInternalUrl = (url: string): boolean => /^(chrome|chrome-untrusted|chrome-search|chrome-extension|devtools|edge):/i.test(url);
 import type { Kernel } from '../contracts/kernel.js';
 import type { BrowserProfile } from '../contracts/rows.js';
 import { SYSTEM } from '../contracts/types.js';
@@ -117,9 +120,24 @@ export class BrowserEngine {
       await this.restoreCookies(rb, profile);
       if (profile.domainAllowlist.length > 0) await this.installNavigationGuard(rb);
       context.on('page', (p) => {
+        // Chrome's own pages (settings, "About Chrome", what's new) are never part of the flow: close them.
+        if (isBrowserInternalUrl(p.url())) {
+          void p.close().catch(() => {});
+          return;
+        }
         // Popups / target=_blank become the active tab so the agent follows the flow.
+        const previous = rb.page;
         rb.ownedPages.add(p);
         rb.page = p;
+        // A popup that only turns into one of Chrome's own pages after opening goes too, and focus returns.
+        const watch = (f: Frame): void => {
+          if (f !== p.mainFrame() || !isBrowserInternalUrl(f.url())) return;
+          p.off('framenavigated', watch);
+          rb.ownedPages.delete(p);
+          if (rb.page === p) rb.page = previous;
+          void p.close().catch(() => {});
+        };
+        p.on('framenavigated', watch);
       });
       context.on('close', () => {
         if (this.runs.get(id.runId) !== rb) return;

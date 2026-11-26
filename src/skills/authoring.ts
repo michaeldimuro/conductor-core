@@ -5,7 +5,7 @@ import { SCOPES, SKILL_STATUSES } from '../db/schema/index.js';
 import type { SkillManageInput, SkillService } from '../contracts/services.js';
 import type { Skill } from '../contracts/rows.js';
 import type { Actor } from '../contracts/types.js';
-import { conflict, forbidden, invalid, notFound } from '../shared/errors.js';
+import { conflict, invalid, notFound } from '../shared/errors.js';
 import {
   MAX_BODY_CHARS, MAX_DESCRIPTION_LEN, SKILL_FILE, assertDescription, assertFiles, assertSkillName, copySkillDir, readSkillMd, renderSkillMd, writeSkillFiles,
 } from './format.js';
@@ -13,7 +13,7 @@ import { agentWriteStatus, humanWriteStatus } from './writer.js';
 import type { SkillCtx } from './store.js';
 
 const manageSchema = z.object({
-  action: z.enum(['create', 'patch', 'deprecate']),
+  action: z.enum(['create', 'patch', 'delete']),
   name: z.string(),
   description: z.string().max(MAX_DESCRIPTION_LEN).optional(),
   body: z.string().max(MAX_BODY_CHARS).optional(),
@@ -21,6 +21,8 @@ const manageSchema = z.object({
   replace: z.string().max(MAX_BODY_CHARS).optional(),
   files: z.record(z.string(), z.string()).optional(),
   reason: z.string().max(1000).optional(),
+  /** Whose skill: the agent's own (default), its department's (department lead) or the organization's (a lead). */
+  scope: z.enum(['agent', 'dept', 'org']).optional(),
 }).strict();
 
 const upsertSchema = z.object({
@@ -61,20 +63,27 @@ function replaceOnce(body: string, find: string, replace: string): string {
   return body.slice(0, first) + replace + body.slice(first + find.length);
 }
 
-/** The built-in `skill_manage` tool: always the calling agent's OWN scope. */
+/**
+ * The built-in `skill_manage` tool: the calling agent's own scope by default; a
+ * department lead may also create and evolve its department's skills, and a
+ * lead the organization's. Shared skills follow the same eval gate.
+ */
 export async function manage(ctx: SkillCtx, caller: Parameters<SkillService['manage']>[0], raw: SkillManageInput): Promise<Skill> {
   const input = parseInput(manageSchema, raw, 'skill_manage input');
   const name = assertSkillName(input.name);
   const files = assertFiles(input.files);
   const agent = ctx.deps.org.getAgent(caller.orgId, caller.agentId);
   const actor: Actor = { kind: 'agent', id: agent.id, runId: caller.runId };
-  const target = ctx.store.target(caller.orgId, 'agent', agent.id, name);
+  const scope = input.scope ?? 'agent';
+  const scopeId = scope === 'agent' ? agent.id : scope === 'dept' ? agent.deptId : caller.orgId;
+  const target = ctx.store.target(caller.orgId, scope, scopeId, name);
+  if (scope !== 'agent') ctx.store.assertCanEdit(target, actor);
 
   return ctx.git.exclusive(async () => {
-    const existing = ctx.store.findInScope('agent', agent.id, name);
+    const existing = ctx.store.findInScope(scope, scopeId, name);
 
     if (input.action === 'create') {
-      if (existing) throw conflict(`skill "${name}" already exists in your scope (use patch)`);
+      if (existing) throw conflict(`skill "${name}" already exists in ${scope === 'agent' ? 'your' : `the ${scope}`} scope (use patch)`);
       const description = assertDescription(input.description);
       const md = renderSkillMd({ name, description, body: requireBody(input.body) });
       return ctx.writer.commit({
@@ -93,9 +102,8 @@ export async function manage(ctx: SkillCtx, caller: Parameters<SkillService['man
 
     if (!existing || existing.orgId !== caller.orgId) throw notFound('skill', name);
 
-    if (input.action === 'deprecate') {
-      if (existing.status === 'quarantined') throw forbidden('a quarantined skill can only be changed by a human');
-      return ctx.writer.changeStatus(existing, 'deprecated', actor, input.reason ?? 'deprecated by its author');
+    if (input.action === 'delete') {
+      return ctx.writer.remove(existing, actor, input.reason ?? 'deleted by its author');
     }
 
     const hasPatch = input.body !== undefined || input.find !== undefined || input.description !== undefined || Object.keys(files).length > 0;

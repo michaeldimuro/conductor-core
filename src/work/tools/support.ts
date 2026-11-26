@@ -11,11 +11,21 @@ import { organizations } from '../../db/schema/index.js';
 import { invalid, notFound } from '../../shared/errors.js';
 import { resolveInside } from '../../shared/paths.js';
 import type { ToolArgs, ToolName } from './defs.js';
+import type { RoutineService } from '../routines.js';
+import type { TrackerService } from '../trackers.js';
+import type { MemoryService } from '../../contracts/services.js';
+import { paceLine } from '../goal-progress.js';
 
 export interface TasksToolDeps {
   work: WorkService;
   org: OrgService;
   approvals: ApprovalService;
+  /** Scheduling (schedule_run / list_schedules / cancel_schedule). */
+  routines?: RoutineService;
+  /** Org-defined trackers (list_trackers / define_tracker / upsert_record / log_record_event / find_records). */
+  trackers?: TrackerService;
+  /** The learning edge: constraints a reviewer derives from accepted work become dept/org lessons. */
+  memory?: Pick<MemoryService, 'write'>;
 }
 
 export interface ToolEnv extends TasksToolDeps {
@@ -123,6 +133,7 @@ export const issueBrief = (i: Issue) => ({
   blockedBy: i.blockedBy,
   blockedReason: i.blockedReason,
   labels: i.labels,
+  due: i.due == null ? null : new Date(i.due).toISOString(),
   updatedAt: i.updatedAt,
 });
 
@@ -137,6 +148,7 @@ export const issueFull = (i: Issue) => ({
   checkedOut: i.checkoutLock !== null,
   reviewOutcome: i.reviewOutcome,
   reworkCount: i.reworkCount,
+  checks: i.checks ?? [],
   createdAt: i.createdAt,
   closedAt: i.closedAt,
 });
@@ -174,6 +186,12 @@ export const goalView = (g: Goal) => ({
   successMetric: g.successMetric,
   target: g.target,
   weight: g.weight,
-  due: g.due,
+  due: g.due == null ? null : new Date(g.due).toISOString(),
   status: g.status,
+  unit: g.unit,
+  startValue: g.startValue,
+  targetValue: g.targetValue,
+  currentValue: g.currentValue,
+  measuredFromTracker: g.metricSource?.trackerId ?? null,
+  pace: paceLine(g, Date.now()),
 });

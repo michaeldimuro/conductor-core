@@ -1,7 +1,7 @@
 import type { HireAgentInput } from '../../contracts/org-work.js';
 import { AUTONOMY } from '../../contracts/types.js';
 import type { Approval } from '../../contracts/rows.js';
-import { ConductorError, forbidden, notFound } from '../../shared/errors.js';
+import { ConductorError, forbidden, invalid, notFound } from '../../shared/errors.js';
 import { redact } from '../../shared/util.js';
 import {
   actorOf, agentView, goalView, issueBrief, resolveAgent, resolveIssue,
@@ -9,7 +9,7 @@ import {
 } from './support.js';
 
 type OrgTools =
-  | 'list_goals' | 'create_goal' | 'list_team' | 'propose_hire' | 'propose_termination' | 'propose_budget_change' | 'propose_skill_grant'
+  | 'list_goals' | 'create_goal' | 'update_goal' | 'list_team' | 'propose_hire' | 'propose_termination' | 'propose_budget_change' | 'propose_skill_grant'
   | 'request_approval' | 'list_playbooks' | 'run_playbook';
 
 const approvalView = (a: Approval) => ({ id: a.id, kind: a.kind, title: a.title, status: a.status });
@@ -39,11 +39,24 @@ export const orgHandlers: Handlers<OrgTools> = {
         target: args.target,
         weight: args.weight,
         due: args.due,
+        ...(args.unit !== undefined ? { unit: args.unit } : {}),
+        ...(args.startValue !== undefined ? { startValue: args.startValue } : {}),
+        ...(args.targetValue !== undefined ? { targetValue: args.targetValue } : {}),
         deptId: ctx.deptId,
         ownerAgentId: level === 'agent' ? ctx.agentId : null,
       },
       actorOf(ctx),
     );
+    return { goal: goalView(goal) };
+  },
+
+  update_goal(env, ctx, args) {
+    if (!env.work.reportGoalProgress) throw invalid('goal progress is not available in this daemon');
+    const goal = env.work.reportGoalProgress(ctx.orgId, args.goal, {
+      ...(args.currentValue !== undefined ? { currentValue: args.currentValue } : {}),
+      ...(args.note !== undefined ? { note: args.note } : {}),
+      ...(args.status !== undefined ? { status: args.status } : {}),
+    }, actorOf(ctx));
     return { goal: goalView(goal) };
   },
 

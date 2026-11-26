@@ -42,12 +42,15 @@ const TOOLS: ToolDef[] = [
   {
     name: 'skill_manage',
     description:
-      'Create, patch or deprecate a skill in YOUR OWN scope. New skills start as draft and are evaluated against a baseline before they become active. ' +
-      'Use create after solving a reusable procedure; patch (full body, or find → replace) when a skill underperforms; deprecate when it is obsolete. Never put credentials in a skill.',
+      'Create, patch or delete a skill — in your own scope by default; a department lead may set `scope: "dept"` to evolve the department\'s shared skills, and a lead `scope: "org"` for the organization\'s. A skill is a meaningful, repeatable procedure: the ordered steps to carry out a workflow (or a well-defined part of one) that you will run again. ' +
+      'Do NOT create a skill for a one-off task, a status note or a single fact or rule (use memory for those), and check list_skills first: improve an existing skill rather than adding a near-duplicate. ' +
+      'create: right after you finish a complex task, fix a tricky error or find a workflow you will run again, when no skill covers it; name it after the workflow in 2-5 hyphenated words, never after a ticket or id. ' +
+      'patch: only when you found a better strategy than the skill describes (it failed and you fixed it, a reviewer corrected the result, you did it in clearly fewer steps, or it missed a case) — compare with what you did before, and rewrite the procedure, not the wording. ' +
+      'delete: obsolete, or merged into another skill — it is removed for good. Changes are evaluated against the current version and go live automatically — no approval needed. Never put credentials in a skill.',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['create', 'patch', 'deprecate'] },
+        action: { type: 'string', enum: ['create', 'patch', 'delete'] },
         name: NAME_SCHEMA,
         description: { type: 'string', maxLength: MAX_DESCRIPTION_LEN, description: 'One line: what the skill does and when to use it. Required for create.' },
         body: { type: 'string', maxLength: MAX_BODY_CHARS, description: 'SKILL.md instructions. Required for create; for patch it replaces the whole body.' },
@@ -59,6 +62,7 @@ const TOOLS: ToolDef[] = [
           additionalProperties: { type: 'string', maxLength: MAX_FILE_BYTES },
         },
         reason: { type: 'string', maxLength: 1000, description: 'Why this change is being made (recorded in the skill history).' },
+        scope: { type: 'string', enum: ['agent', 'dept', 'org'], description: 'Whose skill. Default: your own. dept: department leads; org: leads.' },
       },
       required: ['action', 'name'],
       additionalProperties: false,
@@ -87,7 +91,7 @@ function markLoaded(ctx: SkillCtx, runId: string, skillId: string): void {
 export function createToolProvider(ctx: SkillCtx): BuiltinToolProvider {
   return {
     id: SKILLS_PROVIDER_ID,
-    description: 'Your skills: list them, load one when it applies, and author or refine your own.',
+    description: 'Your skills: list them, load one when it applies, and evolve your own repeatable procedures.',
     tools: () => TOOLS,
     async call(call: ToolCallContext, tool: string, args: Record<string, unknown>): Promise<ToolResult> {
       switch (tool) {
@@ -128,11 +132,11 @@ export function createToolProvider(ctx: SkillCtx): BuiltinToolProvider {
             scanFindings: skill.scanFindings.filter((f) => f.severity !== 'info'),
             note:
               candidate
-                ? `This skill is live, so your change was saved as candidate v${candidate.version}. v${skill.version} stays in use until the candidate passes its evaluation against it.`
+                ? `This skill is live, so your change was saved as candidate v${candidate.version}. It replaces v${skill.version} automatically once its evaluation finishes, unless it clearly does worse.`
                 : skill.status === 'quarantined'
-                ? 'The static scan blocked this skill. Remove the flagged content; a human must review it before it can be used.'
+                ? 'The static scan blocked this skill. Patch the flagged content out of it and it goes back through evaluation.'
                 : skill.status === 'draft'
-                  ? 'Saved as draft. It becomes active once its evaluation beats the baseline.'
+                  ? 'Saved as draft. It goes live automatically after its evaluation, unless it clearly does worse than working without it.'
                   : undefined,
           });
         }

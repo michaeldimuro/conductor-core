@@ -2,6 +2,7 @@ import type { Kernel } from '../../contracts/kernel.js';
 import { ConductorError, errorMessage, isConductorError } from '../../shared/errors.js';
 import { redact } from '../../shared/util.js';
 import { AuthRequiredError, type CredentialContext, type UpstreamResult, type UpstreamTool } from '../types.js';
+import { RECONNECT_BEFORE_EXPIRY_MS } from '../oauth.js';
 import { connectUpstream, credentialKey, type Connected } from './factory.js';
 
 interface Entry {
@@ -42,7 +43,9 @@ export class UpstreamPool {
     }
     if (entry) {
       const conn = await entry.conn.catch(() => null);
-      if (conn && !conn.client.closed) return { key, entry, conn };
+      // An OAuth connection whose token is about to lapse is replaced; connecting again refreshes the token.
+      const expiring = conn?.expiresAt !== undefined && conn.expiresAt - RECONNECT_BEFORE_EXPIRY_MS <= this.k.clock.now();
+      if (conn && !conn.client.closed && !expiring) return { key, entry, conn };
       await this.evict(key, entry);
     }
     const fresh: Entry = { connectorId: cred.connector.id, stamp: cred.connector.updatedAt, conn: connectUpstream(this.k, cred, this.opts.callTimeoutMs) };

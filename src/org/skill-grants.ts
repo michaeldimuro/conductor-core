@@ -48,7 +48,7 @@ function assertSkillExists(ctx: Ctx, orgId: string, name: string): void {
   const row = ctx.kernel.db
     .select({ id: skills.id })
     .from(skills)
-    .where(and(eq(skills.name, name), or(eq(skills.orgId, orgId), isNull(skills.orgId)), notInArray(skills.status, ['deprecated', 'quarantined'])))
+    .where(and(eq(skills.name, name), or(eq(skills.orgId, orgId), isNull(skills.orgId)), notInArray(skills.status, ['quarantined'])))
     .get();
   if (!row) throw notFound('skill', name);
 }
@@ -72,12 +72,10 @@ export function applySkillGrant(ctx: Ctx, orgId: string, input: SkillGrantParsed
 }
 
 /**
- * Grant a skill to an agent, to a department's shared skills or to the org's
- * default skills (PRD "Approvals": granting a skill is board-gated). The owner
- * grants directly. A Lead (autonomy 3) may propose one for itself, an agent
- * below it, a department in its reporting line or the whole org; while the
- * org's `grant_skill` gate is on, the proposal is a `grant_skill` approval
- * that `onApprovalDecided` applies once the board approves.
+ * Grant a skill to an agent, to a department's shared skills or to the org's default skills. The
+ * owner grants anywhere. A Lead (autonomy 3) grants for itself, an agent below it, a department in
+ * its reporting line or the whole org — directly: skills are the agents' own to manage, so granting
+ * one is no longer board-gated (an owner can opt back in with `policies.extraGated`).
  */
 export function proposeSkillGrant(ctx: Ctx, orgId: string, raw: SkillGrantInput, actor: Actor): SkillGrantResult {
   const k = ctx.kernel;
@@ -87,25 +85,25 @@ export function proposeSkillGrant(ctx: Ctx, orgId: string, raw: SkillGrantInput,
   assertSkillExists(ctx, orgId, input.skill);
   if (actor.kind !== 'agent') return ctx.mutate(() => applySkillGrant(ctx, orgId, input, actor));
 
-  const requester = requireLeadActor(ctx, orgId, actor, 'propose skill grants');
+  const requester = requireLeadActor(ctx, orgId, actor, 'grant skills');
   if (target.scope === 'agent' && target.id !== requester.id && !isAbove(k, orgId, requester.id, target.id)) {
-    throw forbidden(`agent ${requester.slug} may only propose skills for itself or its own reports`);
+    throw forbidden(`agent ${requester.slug} may only grant skills to itself or its own reports`);
   }
   if (target.scope === 'dept') {
     const lead = target.dept.leadAgentId ? findAgentRow(k, orgId, target.dept.leadAgentId) : undefined;
     const inLine = target.id === requester.deptId || lead?.id === requester.id || (lead !== undefined && isAbove(k, orgId, requester.id, lead.id));
-    if (!inLine) throw forbidden(`agent ${requester.slug} may only propose skills for departments in its reporting line`);
+    if (!inLine) throw forbidden(`agent ${requester.slug} may only grant skills to departments in its reporting line`);
   }
   if (target.current.includes(input.skill)) return applySkillGrant(ctx, orgId, input, actor);
 
   const normalized = { ...input, id: target.id };
+  // Only an owner who explicitly re-gated skill grants (`extraGated`) gets asked.
   if (!ctx.deps.approvals.requiresApproval(orgId, 'grant_skill')) {
     return ctx.mutate(() => applySkillGrant(ctx, orgId, normalized, actor));
   }
   const matchKey = `grant_skill:${target.scope}:${target.id}:${input.skill}`;
   const open = ctx.deps.approvals.findOpen(orgId, 'grant_skill', matchKey);
   if (open) return { approval: open };
-
   const where = target.scope === 'agent' ? target.name : target.scope === 'dept' ? `department ${target.name} (shared)` : `${target.name} (every agent)`;
   const approval = ctx.deps.approvals.request({
     orgId,
@@ -115,9 +113,6 @@ export function proposeSkillGrant(ctx: Ctx, orgId: string, raw: SkillGrantInput,
     requesterAgentId: requester.id,
     runId: actor.runId ?? null,
   });
-  k.audit.record({
-    orgId, actor, action: 'skill.grant_requested', entityKind: 'approval', entityId: approval.id,
-    data: { scope: target.scope, id: target.id, skill: input.skill },
-  });
+  k.audit.record({ orgId, actor, action: 'skill.grant_requested', entityKind: 'approval', entityId: approval.id, data: { scope: target.scope, id: target.id, skill: input.skill } });
   return { approval };
 }

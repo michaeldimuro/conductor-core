@@ -6,15 +6,16 @@ import { OrgSettings } from './OrgSettings.js';
 import { Playbooks, DataSettings } from './Playbooks.js';
 import { Providers, RemoteAccess, Secrets } from './Providers.js';
 import { Gateways, Webhooks } from './Reach.js';
+import { VoiceSettings } from './Voice.js';
 
 const SECTIONS: ReadonlyArray<{ id: string; label: string; icon: IconName }> = [
   { id: 'organization', label: 'Organization', icon: 'org' }, { id: 'providers', label: 'Providers', icon: 'model' }, { id: 'secrets', label: 'Secrets', icon: 'lock' },
-  { id: 'remote', label: 'Remote access', icon: 'phone' }, { id: 'gateways', label: 'Messaging', icon: 'mail' }, { id: 'webhooks', label: 'Webhooks', icon: 'webhook' },
+  { id: 'voice', label: 'Voice', icon: 'voice' }, { id: 'remote', label: 'Remote access', icon: 'phone' }, { id: 'gateways', label: 'Messaging', icon: 'mail' }, { id: 'webhooks', label: 'Webhooks', icon: 'webhook' },
   { id: 'playbooks', label: 'Playbooks', icon: 'playbook' }, { id: 'data', label: 'Import and export', icon: 'upload' },
 ];
 
 const BLURB: Record<string, string> = {
-  organization: 'Mission, budget, approvals, defaults', providers: 'Model sign-ins and adapters', secrets: 'API keys and tokens in the Keychain',
+  organization: 'Mission, budget, approvals, defaults', providers: 'Model sign-ins and adapters', secrets: 'API keys and tokens in the Keychain', voice: 'ElevenLabs speech, agent voices',
   remote: 'Reach this console from your phone', gateways: 'Telegram, Slack and other channels', webhooks: 'Events in and out',
   playbooks: 'Reusable multi-step processes', data: 'Export or import this organization',
 };
@@ -48,6 +49,7 @@ export function Settings() {
       {section === 'organization' ? <OrgSettings key={org.id} /> : null}
       {section === 'providers' ? <Providers /> : null}
       {section === 'secrets' ? <Secrets /> : null}
+      {section === 'voice' ? <VoiceSettings /> : null}
       {section === 'remote' ? <RemoteAccess /> : null}
       {section === 'gateways' ? <Gateways /> : null}
       {section === 'webhooks' ? <Webhooks /> : null}

@@ -14,6 +14,7 @@ import {
   Target, Timer, Trash2, UserPlus, Users, Wallet, Webhook, Workflow, X, Zap,
   AlignLeft, Archive, CalendarDays, ClipboardCheck, Database, Gauge, HardDrive, IdCard, Mail, Package, PackageCheck, Receipt, Rocket,
   Pause, Filter, Server, Shield, SlidersHorizontal, Smartphone, Tag, TrendingUp, Upload, UserCheck, UserMinus, UserRound, Wrench,
+  AudioLines, Headphones, Mic, MicOff, PhoneOff, Volume2, VolumeX,
 } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 
@@ -21,6 +22,7 @@ type Svg = ComponentType<SVGProps<SVGSVGElement> & { size?: number | string; str
 
 export const ICONS = {
   // Places
+  meetings: Headphones, voice: AudioLines,
   overview: LayoutDashboard, issues: CircleDot, goals: Target, artifacts: Files, chart: Network, costs: Wallet, skills: Sparkles,
   connectors: Plug, activity: Activity, settings: Settings, approvals: ShieldCheck, org: Building2, newOrg: Building2,
   // Things
@@ -35,6 +37,7 @@ export const ICONS = {
   // Actions
   play: Play, edit: Pencil, add: Plus, remove: Trash2, download: Download, external: ExternalLink, refresh: RefreshCw, stop: Square,
   send: Send, search: Search, copy: Copy, hire: UserPlus, check: Check, close: X, view: Eye, power: Power, signOut: LogOut,
+  mic: Mic, micOff: MicOff, speaker: Volume2, mute: VolumeX, hangUp: PhoneOff,
   shortcuts: Keyboard, menu: Menu, grid: Grid2x2, list: List, spark: Zap,
   // Chrome
   down: ChevronDown, left: ChevronLeft, right: ChevronRight, empty: Inbox, error: AlertCircle, warn: AlertTriangle, spinner: LoaderCircle,

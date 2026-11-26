@@ -1,17 +1,19 @@
 import { z } from 'zod';
-import { DEFAULT_GATED_ACTIONS } from '../../contracts/types.js';
+import { DEFAULT_GATED_ACTIONS, RETIRED_GATED_ACTIONS } from '../../contracts/types.js';
 import { ISSUE_STATUSES } from '../../db/schema/work.js';
 import { RUN_STATUSES } from '../../db/schema/runs.js';
 import { boolQ, csvQ, idStr, intQ, jsonRecord, nameStr, providerBinding, refList, text, usd } from './common.js';
+import { checksInput } from '../../work/checks.js';
 
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'slug must be lowercase letters, digits and dashes');
 
 const policies = z.strictObject({
-  approvalOverrides: z.partialRecord(z.enum(DEFAULT_GATED_ACTIONS), z.boolean()).optional(),
+  approvalOverrides: z.partialRecord(z.enum([...DEFAULT_GATED_ACTIONS, ...RETIRED_GATED_ACTIONS]), z.boolean()).optional(),
   extraGated: z.array(z.string().min(1).max(100)).max(100).optional(),
   approvalSpendThresholdUsd: z.number().finite().nonnegative().optional(),
   approvalExpiryHours: z.number().finite().min(0).max(8760).optional(),
   deptSkillPromotion: z.enum(['lead', 'auto']).optional(),
+  /** Retired (skill promotion is no longer owner-approved); accepted so older settings still validate. */
   ownerApprovesOrgSkillPromotion: z.boolean().optional(),
   networkAllowlist: z.array(z.string().min(1).max(300)).max(500).optional(),
   toolkitDefault: z.enum(['composio', 'arcade']).optional(),
@@ -102,7 +104,13 @@ export const pauseAgent = z.strictObject({ reason: z.string().trim().min(1).max(
 export const scorecardQ = z.object({ days: intQ(1, 365).optional() });
 export const docBody = z.strictObject({ content: text(200_000) });
 export const runNow = z.strictObject({ issueId: idStr.nullable().optional(), prompt: text(50_000).optional() });
-export const chat = z.strictObject({ message: z.string().min(1).max(50_000), issueId: idStr.nullable().optional() });
+const attachmentRef = z.strictObject({ name: nameStr, path: z.string().min(1).max(2000), mime: z.string().max(200).optional() });
+export const chat = z.strictObject({
+  message: z.string().min(1).max(50_000),
+  issueId: idStr.nullable().optional(),
+  /** Staged uploads (`POST /orgs/:orgId/uploads`) to send with the message. */
+  attachments: z.array(attachmentRef).max(20).optional(),
+});
 export const chatHistoryQ = z.object({ limit: intQ(1, 500).optional(), before: intQ(0, Number.MAX_SAFE_INTEGER).optional() });
 export const budgetStatusQ = z.object({ projectId: idStr.optional() });
 
@@ -118,6 +126,16 @@ export const createGoal = z.strictObject({
   target: text(2000).optional(),
   weight: z.number().finite().min(0).max(1000).optional(),
   due: z.number().int().nonnegative().nullable().optional(),
+  // A measured goal: the work layer validates the tracker, field and stages.
+  unit: z.string().trim().max(30).optional(),
+  startValue: z.number().finite().nullable().optional(),
+  targetValue: z.number().finite().nullable().optional(),
+  currentValue: z.number().finite().nullable().optional(),
+  metricSource: z.strictObject({
+    trackerId: idStr.or(z.string().trim().min(1).max(60)),
+    field: z.string().trim().min(1).max(60).optional(),
+    stages: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  }).nullable().optional(),
 });
 const goalStatus = z.enum(['proposed', 'active', 'achieved', 'abandoned']);
 export const updateGoal = createGoal.partial().extend({ status: goalStatus.optional() });
@@ -147,6 +165,8 @@ export const createIssue = z.strictObject({
   blockedBy: z.array(idStr).max(200).optional(),
   labels: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
   playbookId: idStr.nullable().optional(),
+  due: z.number().int().nonnegative().nullable().optional(),
+  checks: checksInput.optional(),
 });
 export const updateIssue = createIssue.partial().extend({ blockedReason: text(2000).nullable().optional() });
 export const MAX_PAGE = 500;
@@ -169,7 +189,7 @@ export const reviewIssue = z.strictObject({ outcome: z.enum(['accepted', 'edited
 export const addComment = z.strictObject({
   body: z.string().min(1).max(200_000),
   parentCommentId: idStr.nullable().optional(),
-  attachments: z.array(z.strictObject({ name: nameStr, path: z.string().min(1).max(2000), mime: z.string().max(200).optional() })).max(50).optional(),
+  attachments: z.array(attachmentRef).max(50).optional(),
 });
 export const listCommentsQ = z.object({ since: intQ(0, Number.MAX_SAFE_INTEGER).optional() });
 

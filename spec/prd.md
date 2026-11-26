@@ -55,7 +55,7 @@ The primary user is a solo founder or operator running several ventures from one
 2. Set an org goal; watch the CEO agent cascade it into department goals and issues.
 3. Agents work unattended overnight across orgs, within budget, and produce a morning digest.
 4. An agent hits a login wall, requests a human, and the owner completes auth from their phone.
-5. An agent repeats a task three times, distills a skill from it, and the fourth run is faster and cheaper.
+5. An agent repeats a task three times, distills a skill from it, and the fourth run is faster and cheaper; when a later run finds a better way, the agent revises the skill itself.
 6. The owner reviews, edits or rolls back a skill or memory an agent wrote.
 
 ## System architecture
@@ -177,8 +177,8 @@ A skill is a folder with a `SKILL.md` (YAML front matter + instructions) and opt
 
 | Scope | Path | Who can edit |
 | --- | --- | --- |
-| Global library | `~/.conductor/skills/global/` | Owner; agents may propose |
-| Organization | `…/orgs/<org>/skills/` | Owner, lead agents |
+| Global library | `~/.conductor/skills/global/` | Owner (spans every org, so agents do not write here) |
+| Organization | `…/orgs/<org>/skills/` | Owner, lead agents (and promotion by the owning agent) |
 | Department | `…/orgs/<org>/depts/<dept>/skills/` | Dept lead agent |
 | Agent | `…/agents/<agent>/skills/` | The agent itself |
 
@@ -186,18 +186,22 @@ The skills directory is a git repo. Every change is a commit with author (human 
 
 ### Agent-authored skills
 
-1. **Detect.** The reflection step flags candidates: a task solved after many steps, a procedure repeated 3+ times, a correction from a human, or a failure that was later fixed.
-2. **Draft.** The agent calls the built-in `skill_manage` tool (create / patch / deprecate) to write a skill into its own scope with status `draft`.
-3. **Evaluate.** The skill is tested by replaying the originating issue (or a stored eval case) with and without the skill in a sandboxed workspace. Metrics: success, steps, tokens, cost, wall time.
-4. **Promote.** If it beats baseline, it becomes `active` for the agent. Lead agents can promote it to department scope; org/global promotion requires owner approval (configurable).
-5. **Adapt.** Each use records an outcome. When a skill underperforms (success rate drops, or a human edits its output), the agent patches it; a version that regresses is auto-reverted.
-6. **Retire.** Skills unused for 60 days or superseded are marked deprecated and dropped from the index.
+A skill is a **meaningful, repeatable procedure**: the ordered steps to carry out a workflow, or a well-defined part of one, that the agent will run again. A write-up of one task, a status note, or a single fact or rule is not a skill (those are memories). Agents own their skills end to end — reading, using, creating, revising, retiring — and no skill change waits for the owner.
+
+1. **Self-evaluate.** After each run the reflection pass hands the agent's *skill curator* the transcript, the agent's memory of earlier runs of the same kind of task, its existing skills (and the bodies of those it used), and any reviewer correction. The curator decides `none` (the usual answer), `create` or `revise`.
+2. **Create** only when the kind of task has succeeded 3+ times, the work has several real steps, and no existing skill covers it (an existing one that does is revised instead). The skill is named after the workflow, never after a ticket or id. A single long run, a one-off fix or a lone correction never creates a skill.
+3. **Revise** only when a skill the agent used was beaten by what it actually did: it fixed a failure, met a reviewer's correction, recovered after the skill's last use failed, or took clearly fewer steps than usual. A skill that worked as written is left alone; cosmetic rewrites are refused.
+4. **Evaluate.** New skills and revisions of live skills are replayed with and without the change in a sandboxed workspace (metrics: success, steps, tokens, cost, wall time). A win goes live; a clear loss (lower success, or costlier beyond the noise margin) stays out; when the replay is inconclusive or cannot run, the agent's own evaluation stands and the change goes live.
+5. **Adapt.** Each use records an outcome; a version that regresses (success rate drops, or a human keeps editing its output) is auto-reverted.
+6. **Promote.** The owning agent or its department lead promotes a live skill to department or org scope directly (or automatically on an eval win with `deptSkillPromotion: 'auto'`). The global library spans orgs and stays the owner's.
+7. **Consolidate and retire.** Nightly, each agent whose skills changed consolidates its library: overlapping skills merge into one procedure, id-named skills are renamed, one-off write-ups are retired (`conductor skills consolidate [--dry-run]` runs it on demand). Drafts that never went live are retired after 14 days, skills unused for 60 days or superseded are deprecated.
 
 ### Safety rails
 
 - Skills with `scripts/` run only inside the agent's sandbox (workspace dir, network policy), never with daemon privileges.
 - A static scan flags secrets, outbound URLs and shell-escalation patterns in agent-written skills before activation.
 - Imported third-party skills (e.g. from skill hubs) are pinned by hash and start as `draft` until reviewed.
+- A skill whose scan blocks is quarantined until its agent patches the flagged content out (the clean version re-enters the eval gate).
 
 ## MCP connectors
 
@@ -262,11 +266,13 @@ Remote reach to the Mac uses a user-chosen tunnel (Tailscale recommended; Cloudf
 
 Memory exists to make an agent do its job the same right way every time, not just to recall chats. So it is typed by what helps the job, and scoped like skills (agent → department → org).
 
+Each agent is its own person: it learns by trial and error and owns what it remembers. No memory waits for the owner's approval; confidence weighs ranking, it is not a gate. Memory has two layers: the **snapshot** (`MEMORY.md`, rebuilt nightly from everything the agent has learned, read every run) and the **full record** (every memory and every past run's complete transcript, kept forever and searchable, so the agent can zoom back into any past scenario).
+
 ### Memory types
 
 | Type | Holds | Example | Injection |
 | --- | --- | --- | --- |
-| **Profile** (always-on) | The agent's role card plus a compact `MEMORY.md` of standing rules, ≤ 2k tokens | "Always cc ops@ on vendor emails; brand voice is plain, no exclamation marks." | Every run |
+| **Profile** (always-on) | The agent's role card plus its `MEMORY.md` snapshot (standing rules + a distilled view of its lessons, procedures, facts and recent work), ≤ 3k tokens | "Always cc ops@ on vendor emails; brand voice is plain, no exclamation marks." | Every run |
 | **Owner model** | Preferences and decisions of the human(s) the org serves (Hermes `USER.md` / Honcho-style) | "Owner rejects designs with stock photos." | Every run, org scope |
 | **Procedural** | How-tos that are too small or new to be skills; candidates for promotion | "Stripe dashboard export lives under Reports → Balance." | Retrieved by task similarity |
 | **Semantic / entity** | Facts about customers, vendors, systems, repos, with source and timestamp | "Acme Corp: champion is Dana, renewal 2027-03." | Retrieved by entity mention |
@@ -279,16 +285,18 @@ Memory exists to make an agent do its job the same right way every time, not jus
 - Every memory keeps `source_run_id`, so a human can trace why an agent believes something.
 - Contradictions: on write, near-duplicates are merged and conflicting facts supersede older ones (old kept as history).
 - Optional external backends via the same interface: Honcho, Mem0, Zep, Supermemory.
-- Agents get `memory_search`, `memory_write`, `memory_forget` tools; owners get a memory browser with edit, pin and delete.
+- Nothing is forgotten by disuse: idle memories lose importance and rank lower, but stay searchable. Only the agent retiring a memory it found wrong (or the owner, if they choose) removes it from recall.
+- Run transcripts are never pruned. Agents get `memory_search`, `memory_write`, `memory_forget`, `session_search` (find past runs) and `session_read` (re-read one of their own past runs in full, paged); owners get a memory browser with optional edit, pin and delete.
+- Sharing beyond the agent's own scope needs autonomy ≥ 2; below that a memory is kept as the agent's own. Owner preferences inferred from untrusted outside content stay the agent's own belief and are never pushed org-wide.
 
 ### The learning loop
 
 Every run ends with a reflection pass on the org's utility model:
 
 1. **Outcome grading.** Did the issue close? Was the work accepted, edited or rejected by the reviewer? Cost vs. median for this task type.
-2. **Extract.** Propose memories (facts, lessons, preferences) with confidence scores. Low-confidence ones go to a review queue instead of memory.
-3. **Skill check.** If the run matches a skill-candidate trigger, open a skill draft (see Skills system).
-4. **Consolidate (nightly).** A "dream" job per agent dedupes and compresses memory, rewrites `MEMORY.md` to stay under budget, promotes recurring procedural memories into skill drafts, and decays unused memories.
+2. **Extract.** Write memories (facts, lessons, preferences) with confidence scores; all are live at once.
+3. **Skill curation.** The agent's curator weighs the run against its memory and skills and creates, revises or leaves its skills alone (see Skills system).
+4. **Consolidate (nightly).** A "dream" job per agent dedupes and compresses memory, rebuilds the `MEMORY.md` snapshot (standing rules carried over; what no longer fits is archived as memories), offers recurring procedural memories to the skill curator, and lets unused memories sink in ranking (never forgotten); the agent's skill library is consolidated the same night.
 5. **Weekly review.** Each department lead reviews its agents' scorecards (success rate, rework rate, cost per issue) and proposes prompt, skill or role changes as issues the owner can approve.
 
 **Success signal for "self-improving":** for repeated task types, success rate rises and cost per issue falls over 30 days, shown on each agent's scorecard.
@@ -299,7 +307,7 @@ The owner is the board. Agents act freely inside policy; anything costly, irreve
 
 ### Approvals
 
-Always approval-gated by default: hiring or terminating an agent; raising a budget; any payment or purchase; first send to a new external recipient; publishing public content; granting a new connector or skill to an agent; promoting a skill to org/global scope. Each org can tighten these; loosening below the defaults needs an explicit owner toggle per action type. Approvals arrive in the UI inbox and on messaging gateways with one-tap approve/deny.
+Always approval-gated by default: hiring or terminating an agent; raising a budget; any payment or purchase; first send to a new external recipient; publishing public content; granting a new connector to an agent. Skills are not gated: agents create, evolve, grant and promote them on their own (an owner can opt back in with `extraGated: ['grant_skill', 'promote_skill']`). Each org can tighten these; loosening below the defaults needs an explicit owner toggle per action type. Approvals arrive in the UI inbox and on messaging gateways with one-tap approve/deny.
 
 ### Budgets
 
@@ -381,7 +389,7 @@ Backups: nightly `VACUUM INTO` snapshot plus the git-backed skills; Time Machine
 | FR-6 | Provider adapters: `openai_api`, `claude_api`, `claude_local`, `codex_local` | P0 | Same reference issue completes on all four; usage and cost recorded |
 | FR-7 | Adapter plugin SDK + `process` / `http` adapters | P1 | Third-party adapter installs without core changes |
 | FR-8 | Per-agent skills with scope inheritance | P0 | Effective skill set snapshotted per run; agent sees only its own + inherited |
-| FR-9 | Agent-authored skills with eval gate and versioning | P0 | Agent creates, tests, activates and patches a skill; owner can diff and roll back |
+| FR-9 | Agent-authored skills with eval gate and versioning | P0 | Agent creates, tests, activates and patches a skill with no owner input; owner can diff and roll back |
 | FR-10 | Connector gateway: stdio/HTTP MCP, Composio, Arcade | P0 | Agent A can call a granted tool; agent B without grant cannot; Ask-first raises an Approval |
 | FR-11 | Catalog templates for Paperclip-parity connectors | P1 | Zapier, Make, GitHub, Linear, Notion, Slack, Stripe, Honcho, Mem0, Zep, Supermemory install from templates |
 | FR-12 | Browser service with persistent profiles | P0 | Login survives daemon restart and reboot |
@@ -423,7 +431,7 @@ Phase 1 uses the local CLIs first because they reuse existing subscriptions and 
 - [ ] **Boot without login.** Is the headless LaunchDaemon mode (no Keychain, no GUI browser) needed for v1, or is login-required acceptable?
 - [ ] **Composio vs Arcade default.** Which is the default toolkit source when both offer the same app, given different auth and pricing models?
 - [ ] **Subscription terms.** Confirm that unattended, scheduled use of Claude Code and Codex logins is within each provider's terms; otherwise default to API keys for always-on agents.
-- [ ] **Skill promotion policy.** Should promotion to department scope be automatic on eval win, or always lead-reviewed?
+- [x] **Skill promotion policy.** Agents promote their own skills to department/org scope directly; `deptSkillPromotion: 'auto'` additionally spreads every eval winner to the department.
 - [ ] **Multi-machine.** Is a second Mac (or cloud worker) running agents for the same orgs in scope before v2? If so, revisit SQLite.
 
 ## Sources

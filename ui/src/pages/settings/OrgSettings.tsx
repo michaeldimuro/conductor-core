@@ -15,7 +15,7 @@ import { ArchivedOrgs, MemoryBackendPanel } from './OrgExtras.js';
 export const GATED: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'hire_agent', label: 'Hiring an agent' }, { id: 'terminate_agent', label: 'Terminating an agent' }, { id: 'budget_raise', label: 'Raising a budget' },
   { id: 'payment', label: 'Any payment or purchase' }, { id: 'external_send', label: 'First send to a new external recipient' }, { id: 'publish', label: 'Publishing public content' },
-  { id: 'grant_connector', label: 'Granting a connector to an agent' }, { id: 'grant_skill', label: 'Granting a skill to an agent' }, { id: 'promote_skill', label: 'Promoting a skill to organization or global scope' },
+  { id: 'grant_connector', label: 'Granting a connector to an agent' },
 ];
 type Policies = NonNullable<UpdateOrgRequest['policies']>;
 
@@ -118,7 +118,7 @@ export function OrgSettings() {
             <Field label="Always ask above (USD, single action)" hint="Empty means no spend threshold."><input type="number" min="0" step="0.01" inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} /></Field>
             <Field label="Promoting a skill to a department">
               <select value={policies.deptSkillPromotion ?? 'lead'} onChange={(e) => setPolicies({ ...policies, deptSkillPromotion: e.target.value as 'lead' | 'auto' })}>
-                <option value="lead">The department lead reviews it</option><option value="auto">Automatic when it beats the baseline eval</option>
+                <option value="lead">When the agent or its lead decides to</option><option value="auto">Automatically when it beats the baseline eval</option>
               </select>
             </Field>
             <Field label="Preferred toolkit source">

@@ -7,6 +7,7 @@ import type { ApprovalService, EvalRunner } from '../../src/contracts/services.j
 import type { Approval } from '../../src/contracts/rows.js';
 import type { OrgPolicies } from '../../src/contracts/types.js';
 import type { ToolCallContext } from '../../src/contracts/tools.js';
+import { evaluateGate } from '../../src/governance/policy.js';
 import { notFound } from '../../src/shared/errors.js';
 import { newId } from '../../src/shared/ids.js';
 import { createSkillService, type SkillDeps, type SkillsContext } from '../../src/skills/index.js';
@@ -33,6 +34,7 @@ export function fakeOrg(k: TestKernel): SkillDeps['org'] {
     getOrg,
     getDept,
     getAgent,
+    listAgents: (orgId) => k.db.select().from(agents).where(eq(agents.orgId, orgId)).all(),
     leadOf: (orgId, deptId) => {
       const d = getDept(orgId, deptId);
       return d.leadAgentId ? getAgent(orgId, d.leadAgentId) : null;
@@ -52,7 +54,8 @@ export function fakeApprovals(k: TestKernel): ApprovalService & { all: Approval[
     all.find((a) => a.orgId === orgId && a.kind === kind && a.payload.matchKey === matchKey && statuses.includes(a.status) && a.consumedAt === null) ?? null;
   return {
     all,
-    requiresApproval: vi.fn(() => true),
+    // The real gate policy: defaults plus whatever the org's policies tighten.
+    requiresApproval: vi.fn((orgId: string, kind: string) => evaluateGate(k.db.select({ policies: organizations.policies }).from(organizations).where(eq(organizations.id, orgId)).get()?.policies, kind)),
     request: (input) => {
       const a: Approval = {
         id: newId('approval'), orgId: input.orgId, requesterAgentId: input.requesterAgentId ?? null, runId: input.runId ?? null, issueId: input.issueId ?? null,
@@ -133,9 +136,9 @@ export interface Harness {
   utility: ReturnType<typeof fakeUtility>;
 }
 
-export function createHarness(k: TestKernel, opts: { evalRunner?: EvalRunner; verdict?: boolean | ((prompt: string) => boolean) } = {}): Harness {
+export function createHarness(k: TestKernel, opts: { evalRunner?: EvalRunner; verdict?: boolean | ((prompt: string) => boolean); utility?: UtilityModel } = {}): Harness {
   const approvals = fakeApprovals(k);
-  const utility = fakeUtility(opts.verdict ?? true);
+  const utility = (opts.utility as ReturnType<typeof fakeUtility> | undefined) ?? fakeUtility(opts.verdict ?? true);
   const svc = createSkillService(k, { org: fakeOrg(k), approvals, utility, evalRunner: opts.evalRunner });
   return { svc, approvals, utility };
 }

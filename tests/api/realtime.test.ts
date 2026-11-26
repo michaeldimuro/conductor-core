@@ -236,9 +236,15 @@ describe('remote takeover', () => {
 
     c.send({ type: 'mouse', action: 'click', x: 10, y: 20 });
     c.send({ type: 'text', text: '123456' });
+    // What the takeover page sends: each key and click carries the viewer's modifier state.
+    c.send({ type: 'key', action: 'down', key: 'A', mods: 8 });
+    c.send({ type: 'mouse', action: 'down', x: 1, y: 2, button: 'left', mods: 0 });
     c.send({ type: 'teleport', to: 'mars' });
-    await until(() => t.inputs.length === 2 && c.msgs.length === 2);
-    expect(t.inputs).toEqual([{ type: 'mouse', action: 'click', x: 10, y: 20 }, { type: 'text', text: '123456' }]);
+    await until(() => t.inputs.length === 4 && c.msgs.length === 2);
+    expect(t.inputs).toEqual([
+      { type: 'mouse', action: 'click', x: 10, y: 20 }, { type: 'text', text: '123456' },
+      { type: 'key', action: 'down', key: 'A', mods: 8 }, { type: 'mouse', action: 'down', x: 1, y: 2, button: 'left', mods: 0 },
+    ]);
     expect(c.msgs[1]).toEqual({ type: 'error', message: 'invalid input event' });
 
     const back = await fetch(`${url}/api/v1/takeover/${t.session.id}/hand-back`, { method: 'POST', headers: { cookie, origin: url } });

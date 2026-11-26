@@ -78,6 +78,13 @@ const proposalsSchema = z.object({
   ),
 });
 
+/** How a department lead applies each kind of weekly-review proposal. */
+const APPLY: Record<'prompt' | 'skill' | 'role', string> = {
+  prompt: '`conductor-tasks__update_instructions` with the agent and one concrete `addRule` (or a rewrite), `reason` = the scorecard numbers.',
+  skill: '`conductor-skills__skill_manage` (patch the skill the agent uses, or create one; `scope: "dept"` if the whole department should use it).',
+  role: 'a role change moves work between people: propose it to the owner with `conductor-tasks__request_approval` (or propose_hire / reassign), then apply what is approved.',
+};
+
 export interface ReviewDeps {
   work?: Pick<WorkService, 'createIssue' | 'getIssue'>;
   org?: Pick<OrgService, 'listAgents' | 'listDepts' | 'leadOf'>;
@@ -200,8 +207,10 @@ export class Scorecards {
 
   /**
    * For each department: its agents' scorecards → the utility model proposes
-   * prompt / skill / role changes → filed as unassigned backlog issues
-   * (label `weekly-review`) so nothing changes until the owner approves.
+   * prompt / skill / role changes → filed as issues (label `weekly-review`).
+   * With a department lead the lead applies them (update_instructions,
+   * skill_manage, save_playbook — each a revision the owner can roll back; a
+   * role change is a proposal to the owner). Without one they wait in the backlog.
    */
   async weeklyReview(orgId: string): Promise<string[]> {
     this.store.org(orgId);
@@ -226,14 +235,15 @@ export class Scorecards {
                 `**Agent:** ${names.get(p.agentId)} (${p.agentId})`,
                 `**Proposed change (${p.kind}):** ${p.change}`,
                 `**Why:** ${p.rationale}`,
-                lead ? `Proposed by department lead ${lead.name}.` : 'Proposed by the weekly review (no department lead set).',
-                'Nothing changes until the owner approves this issue.',
+                lead
+                  ? `**Apply it:** ${APPLY[p.kind]} Then report what you changed (with the numbers that justified it). If on reflection the numbers do not justify it, close this issue saying why.`
+                  : 'Proposed by the weekly review (no department lead set). Nothing changes until the owner approves this issue.',
               ].join('\n\n'),
-              expectedOutput: 'Owner decision: approve (apply the change) or close.',
+              expectedOutput: lead ? 'The change applied (or a reasoned decision not to), and what to watch in next week\'s scorecard.' : 'Owner decision: approve (apply the change) or close.',
               taskType: 'weekly-review',
               labels: ['weekly-review', `proposal:${p.kind}`],
-              status: 'backlog',
-              assigneeAgentId: null,
+              status: lead ? 'todo' : 'backlog',
+              assigneeAgentId: lead?.id ?? null,
             },
             lead ? { kind: 'agent', id: lead.id } : SYSTEM,
           );

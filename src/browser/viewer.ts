@@ -4,14 +4,15 @@ import type { BrowserInputEvent } from '../contracts/services.js';
 import { ConductorError, errorMessage } from '../shared/errors.js';
 import type { Logger } from '../shared/util.js';
 import { checkNavigation } from './domains.js';
-import type { BrowserEngine, RunBrowser } from './engine.js';
+import { isBrowserInternalUrl, type BrowserEngine, type RunBrowser } from './engine.js';
 
 const coord = z.number().finite().min(-100_000).max(100_000);
+const mods = z.number().int().min(0).max(15).optional();
 /** Boundary validation for events arriving from the remote viewer (WebSocket). */
 export const inputEventSchema: z.ZodType<BrowserInputEvent> = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('mouse'), action: z.enum(['move', 'down', 'up', 'click']), x: coord, y: coord, button: z.enum(['left', 'right', 'middle']).optional() }),
-  z.strictObject({ type: z.literal('wheel'), x: coord, y: coord, deltaX: coord, deltaY: coord }),
-  z.strictObject({ type: z.literal('key'), action: z.enum(['down', 'up', 'press']), key: z.string().min(1).max(32) }),
+  z.strictObject({ type: z.literal('mouse'), action: z.enum(['move', 'down', 'up', 'click']), x: coord, y: coord, button: z.enum(['left', 'right', 'middle']).optional(), mods }),
+  z.strictObject({ type: z.literal('wheel'), x: coord, y: coord, deltaX: coord, deltaY: coord, mods }),
+  z.strictObject({ type: z.literal('key'), action: z.enum(['down', 'up', 'press']), key: z.string().min(1).max(32), mods }),
   z.strictObject({ type: z.literal('text'), text: z.string().max(10_000) }),
   z.strictObject({ type: z.literal('navigate'), url: z.string().min(1).max(4000) }),
 ]);
@@ -77,7 +78,12 @@ export class ViewerLink {
   private modifiers = 0;
   private buttons = 0;
   private chain: Promise<void> = Promise.resolve();
-  private readonly onPage = (p: Page): void => this.rebind(p);
+  /** One title read in flight at a time: frames that arrive meanwhile share it instead of each making a round trip. */
+  private titleRead: { page: Page; read: Promise<string> } | null = null;
+  // Chrome's own pages are closed by the engine; the viewer never switches to one.
+  private readonly onPage = (p: Page): void => {
+    if (!isBrowserInternalUrl(p.url())) this.rebind(p);
+  };
 
   constructor(
     private readonly rb: RunBrowser,
@@ -107,7 +113,13 @@ export class ViewerLink {
       cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
       if (this.stopped || this.cdp !== cdp) return;
       this.frame = { width: f.metadata.deviceWidth, height: f.metadata.deviceHeight };
-      void page.title().catch(() => '').then((title) => {
+      if (this.titleRead?.page !== page) {
+        const read = page.title().catch(() => '').finally(() => {
+          if (this.titleRead?.read === read) this.titleRead = null;
+        });
+        this.titleRead = { page, read };
+      }
+      void this.titleRead.read.then((title) => {
         if (this.stopped || this.cdp !== cdp) return;
         try {
           this.sendFrame(f.data, { width: this.frame.width, height: this.frame.height, url: page.url(), title });
@@ -120,7 +132,8 @@ export class ViewerLink {
       if (this.stopped || this.page !== page) return;
       void this.engine.activePage(this.rb).then((p) => this.rebind(p)).catch(() => {});
     });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70, everyNthFrame: 1 });
+    // Capped at 1600×1000: a retina window otherwise streams 4× the pixels for no visible gain.
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70, everyNthFrame: 1, maxWidth: 1600, maxHeight: 1000 });
   }
 
   private async unbind(): Promise<void> {
@@ -155,6 +168,9 @@ export class ViewerLink {
     const cdp = this.cdp;
     const page = this.page;
     if (this.stopped || !cdp || !page) throw new ConductorError('unavailable', 'the shared tab is not available');
+    // The viewer's real modifier state wins over the tally: a missed key-up must not leave Cmd held, which in
+    // Chrome turns ordinary typing into browser shortcuts (Cmd+, opens Settings).
+    if ((ev.type === 'mouse' || ev.type === 'wheel' || ev.type === 'key') && ev.mods !== undefined) this.modifiers = ev.mods;
     switch (ev.type) {
       case 'mouse': {
         const p = this.toViewport(ev.x, ev.y);
@@ -179,21 +195,35 @@ export class ViewerLink {
         return;
       }
       case 'key': {
+        // As the Hermes viewer does: modifier keys are never sent on their own, and only Shift (case) and
+        // Alt (Option characters) travel with a key. A remote Cmd/Ctrl combination would be a Chrome
+        // shortcut (Settings, close tab, quit), so it is never forwarded as such: the editing shortcuts
+        // people expect (select all, undo, redo, cut, copy) run as page editing commands instead, and
+        // paste arrives as `text`.
+        const bit = MODIFIER_BITS[ev.key];
+        if (bit !== undefined) {
+          if (ev.action === 'down') this.modifiers |= bit;
+          if (ev.action === 'up') this.modifiers &= ~bit;
+          return;
+        }
+        if (this.modifiers & (MODIFIER_BITS.Control! | MODIFIER_BITS.Meta!)) {
+          const command = editingCommand(ev.key, (this.modifiers & MODIFIER_BITS.Shift!) !== 0);
+          if (command && (ev.action === 'down' || ev.action === 'press')) {
+            const d = keyDef(ev.key.length === 1 ? ev.key.toLowerCase() : ev.key);
+            await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ev.key, code: d.code, windowsVirtualKeyCode: d.keyCode, commands: [command] });
+            await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ev.key, code: d.code, windowsVirtualKeyCode: d.keyCode });
+          }
+          return;
+        }
         const def = keyDef(ev.key);
-        const bit = MODIFIER_BITS[ev.key] ?? 0;
-        const base = { key: ev.key, code: def.code, windowsVirtualKeyCode: def.keyCode, nativeVirtualKeyCode: def.keyCode };
+        const modifiers = this.modifiers & (MODIFIER_BITS.Shift! | MODIFIER_BITS.Alt!);
+        // No `nativeVirtualKeyCode`: Chrome on macOS reads it as a Mac key code, so a Windows code (16 for
+        // Shift) arrives as another key and can fire Chrome's own commands (it opened chrome://settings/help).
+        const base = { key: ev.key, code: def.code, windowsVirtualKeyCode: def.keyCode, modifiers };
         if (ev.action === 'down' || ev.action === 'press') {
-          this.modifiers |= bit;
-          // With Ctrl/Alt/Meta held a key is a shortcut, not text input.
-          const text = (this.modifiers & 7) === 0 ? def.text : undefined;
-          await cdp.send('Input.dispatchKeyEvent', {
-            ...base, type: text ? 'keyDown' : 'rawKeyDown', modifiers: this.modifiers, ...(text ? { text, unmodifiedText: text } : {}),
-          });
+          await cdp.send('Input.dispatchKeyEvent', { ...base, type: def.text ? 'keyDown' : 'rawKeyDown', ...(def.text ? { text: def.text, unmodifiedText: def.text } : {}) });
         }
-        if (ev.action === 'up' || ev.action === 'press') {
-          this.modifiers &= ~bit;
-          await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp', modifiers: this.modifiers });
-        }
+        if (ev.action === 'up' || ev.action === 'press') await cdp.send('Input.dispatchKeyEvent', { ...base, type: 'keyUp' });
         return;
       }
       case 'text':
@@ -210,5 +240,20 @@ export class ViewerLink {
         return;
       }
     }
+  }
+}
+
+/** Cmd/Ctrl editing shortcuts as Blink editing commands (never as Chrome shortcuts). */
+export function editingCommand(key: string, shift: boolean): string | null {
+  switch (key.toLowerCase()) {
+    case 'a': return 'selectAll';
+    case 'z': return shift ? 'redo' : 'undo';
+    case 'y': return 'redo';
+    case 'x': return 'cut';
+    case 'c': return 'copy';
+    case 'backspace': return 'deleteToBeginningOfLine';
+    case 'arrowleft': return shift ? 'moveToBeginningOfLineAndModifySelection' : 'moveToBeginningOfLine';
+    case 'arrowright': return shift ? 'moveToEndOfLineAndModifySelection' : 'moveToEndOfLine';
+    default: return null;
   }
 }

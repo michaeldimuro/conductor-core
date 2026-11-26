@@ -111,7 +111,14 @@ describe('governance / approved grants and the skill-grant gate', () => {
       expect(gov.approvals.list(org.id)).toHaveLength(0);
     });
 
-    it('files one grant_skill approval for an agent, and lets the grant through exactly once when approved', () => {
+    it('lets agents grant directly by default: skills are no longer board-gated', () => {
+      expect(gov.gateSkillGrant(req(lead()))).toEqual({ allowed: true, approval: null });
+      expect(gov.gateSkillGrant(req(SYSTEM))).toEqual({ allowed: true, approval: null });
+      expect(gov.approvals.list(org.id)).toHaveLength(0);
+    });
+
+    it('an owner who re-gates grant_skill (extraGated) gets one approval per grant, usable exactly once', () => {
+      setPolicies(k, org.id, { extraGated: ['grant_skill'] });
       const first = gov.gateSkillGrant(req(lead()));
       expect(first.allowed).toBe(false);
       expect(first.approval).toMatchObject({
@@ -126,27 +133,20 @@ describe('governance / approved grants and the skill-grant gate', () => {
       const second = gov.gateSkillGrant(req(SYSTEM)); // the applying context, on `approval.decided`
       expect(second).toMatchObject({ allowed: true, approval: { id: first.approval!.id } });
       expect(gov.approvals.get(org.id, first.approval!.id).consumedAt).not.toBeNull();
-      // Single use: the next grant of the same skill needs a new approval.
       const third = gov.gateSkillGrant(req(lead()));
       expect(third.allowed).toBe(false);
       expect(third.approval!.id).not.toBe(first.approval!.id);
     });
 
-    it('a denied request does not grant', () => {
+    it('a denied request does not grant (re-gated org); the gate applies to that org only', () => {
+      setPolicies(k, org.id, { extraGated: ['grant_skill'] });
       const first = gov.gateSkillGrant(req(lead()));
       gov.approvals.decide(org.id, first.approval!.id, 'denied', OWNER, 'not needed');
       expect(gov.gateSkillGrant(req(SYSTEM)).allowed).toBe(false);
-    });
-
-    it('the grant_skill policy toggle switches the gate off for that org only', () => {
-      setPolicies(k, org.id, { approvalOverrides: { grant_skill: false } });
-      expect(gov.gateSkillGrant(req(lead()))).toEqual({ allowed: true, approval: null });
-      expect(gov.gateSkillGrant(req(SYSTEM, other.id)).allowed).toBe(false);
-      // An approval of one org never satisfies another.
-      const pending = gov.approvals.list(other.id)[0]!;
-      gov.approvals.decide(other.id, pending.id, 'approved', OWNER);
-      setPolicies(k, org.id, {});
-      expect(gov.gateSkillGrant(req(SYSTEM)).allowed).toBe(false);
+      expect(gov.gateSkillGrant(req(SYSTEM, other.id))).toEqual({ allowed: true, approval: null });
+      // The retired toggle is still accepted and changes nothing.
+      setPolicies(k, other.id, { approvalOverrides: { grant_skill: false } });
+      expect(gov.gateSkillGrant(req(lead(), other.id)).allowed).toBe(true);
     });
 
     it('validates its input and the org', () => {

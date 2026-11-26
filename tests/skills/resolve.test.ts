@@ -70,9 +70,9 @@ describe('skills: scope inheritance and isolation (FR-8)', () => {
     }
     expect(() => svc.loadBody(acme.id, omar.id, 'release')).toThrow(expect.objectContaining({ code: 'not_found' }));
 
-    // a deprecated narrow skill falls back to the next scope
+    // a deleted narrow skill falls back to the next scope
     const own = svc.list({ orgId: acme.id, scope: 'agent', scopeId: ada.id, status: 'active' })[0]!;
-    await svc.setStatus(own.id, 'deprecated', OWNER);
+    await svc.delete(own.id, OWNER);
     expect(names(acme.id, ada.id)).toContain('code-review@dept');
   });
 
@@ -91,10 +91,10 @@ describe('skills: scope inheritance and isolation (FR-8)', () => {
     await expect(svc.upsert(globex.id, { scope: 'agent', scopeId: ada.id, name: 'x', description: 'x', body: BODY }, OWNER)).rejects.toMatchObject({ code: 'not_found' });
     await expect(svc.upsert(globex.id, { scope: 'dept', scopeId: eng.id, name: 'x', description: 'x', body: BODY }, OWNER)).rejects.toMatchObject({ code: 'not_found' });
     await expect(svc.upsert(globex.id, { scope: 'org', scopeId: acme.id, name: 'x', description: 'x', body: BODY }, OWNER)).rejects.toMatchObject({ code: 'validation' });
-    // a foreign agent can neither patch, activate, deprecate nor promote Ada's skill
+    // a foreign agent can neither patch, activate, delete nor promote Ada's skill
     await expect(svc.manage({ orgId: globex.id, agentId: gina.id }, { action: 'patch', name: 'secret-sauce', body: 'stolen' })).rejects.toMatchObject({ code: 'not_found' });
     const ginaActor = { kind: 'agent' as const, id: gina.id };
-    await expect(svc.setStatus(adas.id, 'deprecated', ginaActor)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(svc.delete(adas.id, ginaActor)).rejects.toMatchObject({ code: 'forbidden' });
     await expect(svc.rollback(adas.id, 1, ginaActor)).rejects.toMatchObject({ code: 'forbidden' });
     await expect(svc.promote(adas.id, 'org', ginaActor)).rejects.toMatchObject({ code: 'not_found' });
     // usage reported by another org is ignored
@@ -204,7 +204,7 @@ describe('skills: scope inheritance and isolation (FR-8)', () => {
     const defs = await tools.tools(ctx);
     expect(defs.map((d) => [d.name, d.risk])).toEqual([['list_skills', 'read'], ['load_skill', 'read'], ['read_skill_file', 'read'], ['skill_manage', 'write']]);
     for (const d of defs) expect(d.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
-    expect(defs[3]?.inputSchema).toMatchObject({ required: ['action', 'name'], properties: { action: { enum: ['create', 'patch', 'deprecate'] } } });
+    expect(defs[3]?.inputSchema).toMatchObject({ required: ['action', 'name'], properties: { action: { enum: ['create', 'patch', 'delete'] } } });
 
     // index: name + one-line description only
     expect(await json('list_skills', {})).toEqual({ skills: [{ name: 'code-review', description: 'Review a pull request thoroughly' }] });

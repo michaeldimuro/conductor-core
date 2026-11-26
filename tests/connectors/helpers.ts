@@ -122,6 +122,10 @@ export interface HttpFixture {
   calls: Array<{ tool: string; args: Record<string, unknown>; authorization?: string; headers: IncomingHttpHeaders; url: string }>;
   /** When set, requests without `Authorization: Bearer <requireBearer>` get a 401. */
   requireBearer?: string;
+  /** Extra authorization-server metadata (e.g. a `registration_endpoint`). */
+  asMetadata?: Record<string, unknown>;
+  /** Handles non-MCP routes (an OAuth token endpoint…); returns true when it answered. */
+  extra?: (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
   close(): Promise<void>;
 }
 
@@ -144,6 +148,7 @@ export async function startHttpMcp(tools: FixtureTool[]): Promise<HttpFixture> {
   const fixture: HttpFixture = { url: '', origin: '', tools, calls: [], close: async () => undefined };
   const http = await listen((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (fixture.extra?.(req, res, url)) return;
     if (url.pathname.startsWith('/.well-known/')) {
       res.writeHead(200, { 'content-type': 'application/json' });
       if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
@@ -151,7 +156,7 @@ export async function startHttpMcp(tools: FixtureTool[]): Promise<HttpFixture> {
       } else {
         res.end(JSON.stringify({
           issuer: fixture.origin, authorization_endpoint: `${fixture.origin}/authorize`, token_endpoint: `${fixture.origin}/token`,
-          response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
+          response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], ...fixture.asMetadata,
         }));
       }
       return;

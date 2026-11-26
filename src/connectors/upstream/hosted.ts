@@ -106,7 +106,9 @@ export async function composioUpstream(config: ComposioConfig, cred: CredentialC
     url = urlOf(issued, 'Composio MCP URL');
   } else {
     // No server chosen: a Composio session exposes every toolkit this user has connected.
-    const r = await composioPost(base, '/api/v3.1/tool_router/session', apiKey, { user_id: userId }, timeoutMs);
+    // A per-app connector (Gmail, Salesforce…) limits the session to its toolkits; otherwise every connected toolkit.
+    const toolkits = (config.toolkit ?? '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const r = await composioPost(base, '/api/v3.1/tool_router/session', apiKey, { user_id: userId, ...(toolkits.length ? { toolkits: { enable: toolkits } } : {}) }, timeoutMs);
     const mcp = (r.mcp ?? {}) as { url?: unknown; headers?: unknown };
     if (typeof mcp.url !== 'string') throw new ConductorError('unavailable', 'Composio did not return an MCP URL for the session');
     url = urlOf(mcp.url, 'Composio session MCP URL');
