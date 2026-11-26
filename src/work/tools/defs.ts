@@ -101,7 +101,7 @@ export const TOOL_SPECS = {
       reviewer: agentRef.optional(),
       priority: priority.optional(),
       parentIssue: issueRef.optional(),
-      blockedBy: z.array(issueRef).max(50).optional().describe('Issues that must be done before this one can start.'),
+      blockedBy: z.array(issueRef).max(50).optional().describe('Issues whose OUTPUT this one reads before it can start. "And then" is not a dependency: if you cannot name what crosses from that issue to this one, leave it out so both run in parallel.'),
       labels: labels.optional(),
       due: due.optional(),
       checks: checks.optional(),
@@ -141,7 +141,9 @@ export const TOOL_SPECS = {
   }),
   delegate: spec({
     description:
-      'Split an issue into child issues and delegate them down the reporting line. Children inherit the goal and project; the parent stays open.',
+      'Split an issue into child issues and delegate them down the reporting line. Children inherit the goal and project; the parent stays open. ' +
+      'Split on the dimension that gives each child a view the others lack (by customer, risk or outcome — not by whatever list is at hand), one bounded job and one lens per child, each with its own checks. ' +
+      'Add `blockedBy` only where a child reads another child\'s output; everything else runs in parallel. Mechanical steps (merge, dedupe, rank, compare) are a script, not a child for an agent.',
     risk: 'write',
     minAutonomy: AUTONOMY.SUPERVISED,
     schema: z.strictObject({ issue: optionalIssue, children: z.array(childIssue).min(1).max(50) }),

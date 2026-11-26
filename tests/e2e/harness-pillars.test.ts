@@ -88,6 +88,13 @@ describe('harness end to end: an org works a measured goal', () => {
     expect(node.goal.currentValue).toBe(1400);
     expect(node.pace?.status).toBeDefined();
 
+    // The learning edge: a reviewer's constraint on accepted work reaches the next task of that kind.
+    const next = s.work.createIssue(orgId, { title: 'Flip a second generator', goalId: goal.id, taskType: 'generator-flip', assigneeAgentId: buyer.id, reviewerAgentId: lead.id, status: 'todo' } as never, as(lead));
+    json(await call(buyer, 'conductor-tasks__report_progress', { issue: next.number, status: 'in_review', summary: 'Bought at $240 after checking it starts; resold for $600.' }, next.id));
+    json(await call(lead, 'conductor-tasks__review_issue', { issue: next.number, outcome: 'accepted', note: 'Good.', constraint: 'Start the engine before paying; never buy a generator that does not run.' }));
+    const later = await s.memory.recall(orgId, buyer.id, { title: 'Buy a used generator', body: 'Before paying for the generator', taskType: 'generator-flip' });
+    expect(JSON.stringify(later)).toContain('Start the engine before paying');
+
     // 2. Skills: the agent saves the procedure; the lead turns it into the department's shared skill.
     json(await call(buyer, 'conductor-skills__skill_manage', { action: 'create', name: 'flip-a-generator', description: 'Buy and resell a used generator for profit', body: '# Flip a generator\n\n1. Check sold comps.\n2. Offer 70% of ask in cash.\n3. Pick up, test, relist.\n' }));
     json(await call(lead, 'conductor-skills__skill_manage', { action: 'create', scope: 'dept', name: 'deal-negotiation', description: 'Negotiate Marketplace deals', body: '# Negotiate\n\n1. Anchor at 70% of ask.\n2. Walk away above the cap.\n' }));
