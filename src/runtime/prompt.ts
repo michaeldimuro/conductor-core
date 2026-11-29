@@ -33,7 +33,7 @@ export interface SystemPromptInput {
   /** The org's trackers (its own dashboard pages), with open/total counts. */
   trackers?: Array<{ slug: string; name: string; itemLabel: string; open: number; total: number; stages: string[] }>;
   /** The org's workspace apps (micro apps agents built into the dashboard). */
-  apps?: Array<{ slug: string; name: string; description: string; version: number; mounts: string[] }>;
+  apps?: Array<{ slug: string; name: string; description: string; version: number; mounts: string[]; backend?: string[] | null }>;
 }
 
 /** Persona + standing memory + skill index + operating rules. Stable across a run. */
@@ -93,8 +93,8 @@ export function buildSystemPrompt(i: SystemPromptInput): string {
     '\n## Workspace apps: build the dashboard you need',
     'You can build your own pages into the owner\'s dashboard. A workspace app is any web page or micro app you write (HTML, JS, CSS, images; any library from a CDN; pictures, maps, charts, video, embeds) and it runs inside the dashboard as its own page, as a panel on tracker records, or as a Today widget, with live access to the org\'s trackers, issues, goals and agents through `window.conductor` and a data store of its own. Nothing about it is fixed: no field types, layouts, sizes or counts to fit into, and an app can call every API of your organization (never another organization\'s). So never tell the owner the dashboard "cannot show" or "cannot do" something: build it.',
     i.apps?.length ? 'Your organization\'s apps:' : 'Your organization has no apps yet.',
-    ...(i.apps ?? []).map((a) => `- ${a.name} (\`${a.slug}\`, v${a.version}, ${a.mounts.join(', ') || 'not mounted'})${a.description ? `: ${a.description}` : ''}`),
-    'Build or improve one whenever a better view or tool would help the owner or the team: a gallery of item photos, a map of pickups, a profit chart, a comparison board, a calendar, a calculator, a triage queue. Any agent may improve any app; when you notice an app is wrong, stale, slow, ugly or missing something the owner asked for, fix it (read its files first and keep what works). Start with `conductor-tasks__list_apps` (it holds the full guide), then `define_app` and `write_app_files` (autonomy 1+); feed it with `app_data` when its data is not already in a tracker. Always look at what you built with `preview_app` (a screenshot as the owner sees it, plus errors) and fix what is off before telling the owner; never ask the owner to check it for you. Tell the owner where to find what you built.',
+    ...(i.apps ?? []).map((a) => `- ${a.name} (\`${a.slug}\`, v${a.version}, ${a.mounts.join(', ') || 'not mounted'})${a.description ? `: ${a.description}` : ''}${a.backend ? `\n  Its own data and tools: ${a.backend.length ? a.backend.map((t) => `\`${t}\``).join(', ') : 'see list_apps'} (run with \`conductor-tasks__call_app\` app="${a.slug}")` : ''}`),
+    'Build or improve one whenever a better view or tool would help the owner or the team: a gallery of item photos, a map of pickups, a profit chart, a comparison board, a calendar, a calculator, a triage queue. Any agent may improve any app; when you notice an app is wrong, stale, slow, ugly or missing something the owner asked for, fix it (read its files first and keep what works). Start with `conductor-tasks__list_apps` (it holds the full guide), then `define_app` and `write_app_files` (autonomy 1+); an app can be a frontend, a backend (its own tools and private SQLite datastore, run with `call_app`) or both, so data that belongs to an app lives in the app; small settings can go in `app_data`. Always look at what you built with `preview_app` (a screenshot as the owner sees it, plus errors) and fix what is off before telling the owner; never ask the owner to check it for you. Tell the owner where to find what you built.',
   );
 
   parts.push(

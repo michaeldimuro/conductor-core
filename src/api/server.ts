@@ -172,6 +172,7 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
       stopOutbound();
       s.apps?.setPreviewer(null);
       await previewer?.close();
+      await s.apps?.close().catch(() => {});
       (events as { close(): void } | null)?.close();
       await app.close();
     },

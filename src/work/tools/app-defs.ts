@@ -36,7 +36,24 @@ App data (persistent JSON key-value store shared with you through the app_data t
 - conductor.data.get(key) / .set(key, value) / .delete(key) / .list() / .all()
 Live updates: conductor.on('tracker.', fn) · on('issue.', fn) · on('app.data', fn) · on('chat.message', fn) · on('*', fn) → fn(payload, name); returns unsubscribe.
 Everything else in the organization is reachable too: conductor.api.get/post/patch/put/delete reach every org API route (projects, routines, runs, approvals, budget, connectors, skills, playbooks, departments, agents…), with the owner's session. Apps never reach other organizations.
+Backend: conductor.app.call(tool, args) · conductor.apps.call(appSlug, tool, args)
 UI: conductor.navigate('/issues/12') · conductor.openRecord('deals', recordId) · conductor.toast('Saved', 'good') · conductor.resize(px) (record panels and widgets auto-size).
+
+## Backend: the app's own data and tools (optional)
+Give an app a backend when it owns data or logic (records, calculations, imports, integrations). Write a module such as server/index.js and set define_app \`server: "server/index.js"\`:
+  export default function setup(ctx) {
+    ctx.db.exec('CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, title TEXT, data TEXT)');
+    return { tools: {
+      list_items: { description: 'All items', readOnly: true, input: { properties: { q: { type: 'string' } } },
+        run: (args, ctx) => ctx.db.prepare('SELECT * FROM items').all() },
+      add_item: { description: 'Add an item', input: { properties: { title: { type: 'string' } }, required: ['title'] },
+        run: (args, ctx) => { const id = crypto.randomUUID(); ctx.db.prepare('INSERT INTO items VALUES (?,?,?)').run(id, args.title, '{}'); return { id }; } },
+    } };
+  }
+- ctx.db is the app's private SQLite database (node:sqlite DatabaseSync: exec, prepare(sql).all/get/run). ctx.store is a folder it may write. fetch() reaches the internet. It cannot read other files, run programs or reach other apps' data.
+- Conductor runs it as an MCP server in its own sandboxed process (restarted whenever the app changes). Mark tools that only read with readOnly: true (previews run only those).
+- Agents run its tools with call_app {app, tool, args}; the app's pages with await conductor.app.call('list_items', {q}) (another app's: conductor.apps.call(slug, tool, args)). After a write, pages subscribed with conductor.on('app.data', …) are told to refresh.
+- Errors: throw new Error('message'); the caller sees it. Keep schema changes additive (ALTER TABLE ADD COLUMN) so existing data survives.
 
 ## How to work
 1. define_app (slug, name, description, mounts) → write_app_files (index.html first; add files as needed; base64 for binary; fromUrl to keep a copy of a picture that would expire).
@@ -72,6 +89,19 @@ export const APP_SPECS = {
       mounts: appMounts.optional(),
       height: z.number().int().min(60).max(4000).optional().describe('Initial height (px) of record panels and Today widgets.'),
       status: z.enum(['active', 'archived']).optional(),
+      server: z.string().trim().min(1).max(200).nullable().optional().describe('The app\'s backend module, a file of the app such as "server/index.js" (see the guide). null makes it frontend-only.'),
+    }),
+  }),
+  call_app: spec({
+    description:
+      'Run a tool of a workspace app\'s backend (the app\'s own data and logic, e.g. app "deal-pipeline", tool "list_deals"). ' +
+      'list_apps with `app` lists its tools and their inputs. The result is the tool\'s JSON.',
+    risk: 'write',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({
+      app: appRef,
+      tool: z.string().trim().min(1).max(64),
+      args: z.record(z.string(), z.unknown()).optional().describe('The tool\'s input object.'),
     }),
   }),
   write_app_files: spec({

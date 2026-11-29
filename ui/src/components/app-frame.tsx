@@ -93,6 +93,12 @@ export function AppFrame({ app, mount, className = '' }: { app: AppManifest; mou
             default: throw new BridgeError('unknown data op', 'validation');
           }
         }
+        case 'appcall': {
+          const target = params.app === undefined ? app.slug : String(params.app);
+          if (!/^[a-z][a-z0-9-]{0,59}$/.test(target)) throw new BridgeError('invalid app slug', 'validation');
+          const args = params.args && typeof params.args === 'object' && !Array.isArray(params.args) ? params.args as Record<string, unknown> : {};
+          return api.callApp(org.id, target, String(params.tool ?? ''), args);
+        }
         case 'file': return dataUrl(`/orgs/${encodeURIComponent(org.id)}${bridgeFilePath(params.path)}`);
         case 'subscribe': subs.add(String(params.prefix ?? '*')); return true;
         case 'navigate': nav(`${base}${bridgeRoute(params.path)}`); return true;

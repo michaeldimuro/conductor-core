@@ -18,6 +18,7 @@ const filesBody = z.strictObject({
   note: z.string().trim().max(500).optional(),
 });
 const dataBody = z.strictObject({ value: z.unknown() });
+const callBody = z.strictObject({ tool: z.string().trim().min(1).max(64), args: z.record(z.string(), z.unknown()).optional() });
 
 /** Workspace apps: the micro apps an org's agents build into the dashboard, and the frames that run them. */
 export function appRoutes(app: FastifyInstance, s: Services, tokens = new FrameTokens(() => s.kernel.clock.now())): void {
@@ -54,6 +55,11 @@ export function appRoutes(app: FastifyInstance, s: Services, tokens = new FrameT
   });
 
   /** A capability URL for one frame of the app (the frame itself never sees the session). */
+  app.get('/orgs/:orgId/apps/:app/tools', async (req) => svc().backendTools(oid(req), slugOf(req)));
+  app.post('/orgs/:orgId/apps/:app/call', async (req) => {
+    const b = body(req, callBody);
+    return { result: await svc().callTool(oid(req), slugOf(req), b.tool, b.args ?? {}, { actor: OWNER }) };
+  });
   app.post('/orgs/:orgId/apps/:app/frame', async (req): Promise<AppFrameResponse> => {
     const orgId = oid(req);
     const a = svc().get(orgId, slugOf(req));

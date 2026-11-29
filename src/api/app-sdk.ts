@@ -92,6 +92,10 @@ export const APP_SDK_JS = String.raw`(function () {
       /** Send a chat message to an agent (it answers in its chat; watch 'chat.message'). */
       chat: function (ref, message) { return api.post('/agents/' + enc(ref) + '/chat', typeof message === 'string' ? { message: message } : message); }
     },
+    /** This app's backend (its server module's tools and private datastore). */
+    app: { call: function (tool, args) { return call('appcall', { tool: tool, args: args || {} }); } },
+    /** Another app's backend in this organization. */
+    apps: { call: function (slug, tool, args) { return call('appcall', { app: slug, tool: tool, args: args || {} }); } },
     /** This app's persistent key-value store (JSON values), shared with the agents that build it. */
     data: {
       list: function () { return call('data', { op: 'list' }); },

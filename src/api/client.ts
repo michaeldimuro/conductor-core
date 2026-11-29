@@ -227,6 +227,8 @@ export class ConductorClient {
   deleteApp = (org: string, app: string) => this.del<t.Ok>(this.app(org, app));
   writeAppFiles = (org: string, app: string, input: { files?: t.AppFileWrite[]; delete?: string[]; note?: string }) => this.put<t.WriteFilesResult>(`${this.app(org, app)}/files`, input);
   appSource = (org: string, app: string, path: string) => this.get<t.AppFileContent>(`${this.app(org, app)}/source/${path.split('/').map(e).join('/')}`);
+  callApp = (org: string, app: string, tool: string, args: Record<string, unknown> = {}) =>
+    this.post<{ result: unknown }>(`/orgs/${encodeURIComponent(org)}/apps/${encodeURIComponent(app)}/call`, { tool, args }).then((r) => r.result);
   appFrame = (org: string, app: string) => this.post<t.AppFrameResponse>(`${this.app(org, app)}/frame`);
   appData = (org: string, app: string) => this.get<Record<string, unknown>>(`${this.app(org, app)}/data`);
   setAppData = (org: string, app: string, key: string, value: unknown) => this.put<t.Ok>(`${this.app(org, app)}/data/${e(key)}`, { value });

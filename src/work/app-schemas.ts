@@ -57,6 +57,11 @@ export const appDefinition = z.strictObject({
   status: z.enum(['active', 'archived']).optional(),
   /** Listed in the sidebar (page apps). The owner's choice: agents cannot set it. */
   pinned: z.boolean().optional(),
+  /**
+   * The app's backend module (a file of the app, e.g. "server/index.js"): its tools run in a sandboxed
+   * process with a private SQLite database, reachable by agents (call_app) and by the app's pages. null removes it.
+   */
+  server: z.string().trim().min(1).max(200).nullable().optional(),
 });
 export type AppDefinition = z.input<typeof appDefinition>;
 
@@ -85,6 +90,10 @@ export interface AppManifest {
   height: number | null;
   /** Listed in the sidebar (when it has a page). */
   pinned: boolean;
+  /** Backend module path inside the app's files, or null for a frontend-only app. */
+  server: string | null;
+  /** Names of the backend's tools, as last seen (for agents' prompts). */
+  toolNames?: string[];
   position: number;
   status: 'active' | 'archived';
   /** Bumped on every change to the definition or the files: frames reload on a new version. */

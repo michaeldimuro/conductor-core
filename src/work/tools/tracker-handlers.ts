@@ -1,4 +1,5 @@
 import type { Tracker, TrackerEvent, TrackerRecord } from '../../contracts/rows.js';
+import type { ToolCallContext } from '../../contracts/tools.js';
 import { ConductorError, invalid } from '../../shared/errors.js';
 import type { TrackerService } from '../trackers.js';
 import { actorOf, resolveAgent, resolveIssue, type Handlers, type ToolEnv } from './support.js';
@@ -27,6 +28,16 @@ const eventView = (e: TrackerEvent) => ({
 });
 
 const when = (s: string | null | undefined): number | null | undefined => (s === undefined ? undefined : s === null ? null : Date.parse(s));
+
+/**
+ * Agents work only active trackers: an archived one (e.g. one whose records moved
+ * into an app) is refused with its description, which says where the work lives now.
+ */
+const activeTracker = (env: ToolEnv, ctx: ToolCallContext, ref: string) => {
+  const t = svc(env).get(ctx.orgId, ref);
+  if (t.status !== 'active') throw invalid(`tracker "${t.slug}" is archived${t.description ? `: ${t.description}` : ''}`);
+  return t;
+};
 
 /** list_trackers / define_tracker / upsert_record / log_record_event / find_records. */
 export const trackerHandlers: Handlers<TrackerTools> = {
@@ -72,6 +83,7 @@ export const trackerHandlers: Handlers<TrackerTools> = {
   },
 
   upsert_record(env, ctx, args) {
+    activeTracker(env, ctx, args.tracker);
     const owner = args.owner === undefined ? undefined : args.owner === null ? null : resolveAgent(env, ctx, args.owner).id;
     const issueId = args.issue === undefined ? undefined : args.issue === null ? null : resolveIssue(env, ctx, args.issue).id;
     const { record, created } = svc(env).upsertRecord(ctx.orgId, args.tracker, {
@@ -89,6 +101,7 @@ export const trackerHandlers: Handlers<TrackerTools> = {
   },
 
   log_record_event(env, ctx, args) {
+    activeTracker(env, ctx, svc(env).record(ctx.orgId, args.record).trackerId);
     const ev = svc(env).addEvent(ctx.orgId, args.record, {
       kind: args.kind, body: args.body,
       ...(args.data !== undefined ? { data: args.data } : {}),
@@ -101,9 +114,11 @@ export const trackerHandlers: Handlers<TrackerTools> = {
     const s = svc(env);
     if (args.record) {
       const r = s.record(ctx.orgId, args.record);
+      activeTracker(env, ctx, r.trackerId);
       return { record: recordView(r), timeline: s.events(ctx.orgId, r.id, 100).reverse().map(eventView) };
     }
     if (!args.tracker) throw invalid('give `tracker` (or `record` for one record)');
+    activeTracker(env, ctx, args.tracker);
     const rows = s.records(ctx.orgId, args.tracker, {
       ...(args.query ? { query: args.query } : {}),
       ...(args.stage ? { stage: args.stage } : {}),

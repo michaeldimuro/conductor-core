@@ -7,6 +7,7 @@ import { ConductorError, forbidden, invalid, notFound } from '../shared/errors.j
 import { resolveInside } from '../shared/paths.js';
 import { createWorkCtx, parse, requireOrg, type WorkCtx } from './context.js';
 import { actingAgent } from './permissions.js';
+import { createAppBackends, type AppBackends, type BackendTool, type Caller } from './app-backends.js';
 import {
   APP_LIMITS, appDefinition, appFilePath, appPatch, dataKey, fileWrite,
   type AppChange, type AppDefinition, type AppFile, type AppManifest, type AppPatch, type FileWrite,
@@ -53,6 +54,12 @@ export interface WorkspaceAppService {
   preview(orgId: string, slug: string, opts?: AppPreviewOptions): Promise<AppPreview>;
   /** Installed by the API server, which owns the frames the preview loads. */
   setPreviewer(fn: AppPreviewer | null): void;
+  /** The tools the app's backend module exposes (starting it if needed); [] for a frontend-only app. */
+  backendTools(orgId: string, slug: string): Promise<BackendTool[]>;
+  /** Run one tool of the app's backend. `readOnlyOnly` refuses tools not marked read-only (previews). */
+  callTool(orgId: string, slug: string, tool: string, args: Record<string, unknown>, opts?: { readOnlyOnly?: boolean; actor?: Actor }): Promise<unknown>;
+  /** Stop every backend process. */
+  close(): Promise<void>;
 }
 
 export interface AppPreviewOptions {
@@ -141,7 +148,7 @@ async function download(url: string): Promise<Buffer> {
  * the app's web files under `files/`, its data store `data.json` and an
  * append-only `history.jsonl` of every change (who, what, which files).
  */
-export function createWorkspaceAppService(kernel: Kernel, org: OrgService): WorkspaceAppService {
+export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backends: AppBackends = createAppBackends()): WorkspaceAppService {
   const ctx: WorkCtx = createWorkCtx(kernel, org);
   const orgSlug = (orgId: string): string => requireOrg(ctx, orgId).slug;
   const appsRoot = (orgId: string): string => kernel.paths.apps(orgSlug(orgId));
@@ -151,7 +158,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
   const readManifest = (dir: string): AppManifest | null => {
     try {
       const m = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as AppManifest;
-      return { ...m, pinned: m.pinned ?? m.mounts.page };
+      return { ...m, pinned: m.pinned ?? m.mounts.page, server: m.server ?? null };
     } catch {
       return null;
     }
@@ -213,6 +220,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
     if (p.position !== undefined) next.position = p.position;
     if (p.status !== undefined) next.status = p.status;
     if (p.pinned !== undefined) next.pinned = p.pinned;
+    if (p.server !== undefined) next.server = p.server === null ? null : appFilePath(p.server);
     if (p.mounts?.page !== undefined) next.mounts.page = p.mounts.page;
     if (p.mounts?.record !== undefined) next.mounts.record = [...new Set(p.mounts.record)];
     if (p.mounts?.overview !== undefined) next.mounts.overview = p.mounts.overview;
@@ -220,7 +228,41 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
   };
 
   let previewer: AppPreviewer | null = null;
+  const agentName = (orgId: string, id: string | undefined | null): string => {
+    if (!id) return 'agent';
+    try { return org.getAgent(orgId, id).name; } catch { return 'agent'; }
+  };
+  const rememberTools = (orgId: string, m: AppManifest, tools: BackendTool[]) => {
+    const names = tools.map((t) => t.name);
+    const current = find(orgId, m.slug);
+    if (current && current.version === m.version && JSON.stringify(current.toolNames ?? []) !== JSON.stringify(names)) save(orgId, { ...current, toolNames: names });
+  };
+  const locate = (orgId: string, m: AppManifest) => {
+    if (!m.server) throw invalid(`app "${m.slug}" has no backend; give it one with define_app \`server\` (e.g. "server/index.js")`);
+    if (m.status !== 'active') throw invalid(`app "${m.slug}" is archived`);
+    const dir = dirOf(orgId, m.slug);
+    return { files: join(dir, FILES), store: join(dir, 'store'), entry: m.server, version: m.version, slug: m.slug, orgSlug: orgSlug(orgId) };
+  };
   const service: WorkspaceAppService = {
+    async backendTools(orgId, slug) {
+      const m = get(orgId, slug);
+      if (!m.server || m.status !== 'active') return [];
+      const tools = await backends.tools(`${orgId}/${m.slug}`, locate(orgId, m));
+      rememberTools(orgId, m, tools);
+      return tools;
+    },
+    async callTool(orgId, slug, tool, args, opts) {
+      const m = get(orgId, slug);
+      rememberTools(orgId, m, await backends.tools(`${orgId}/${m.slug}`, locate(orgId, m)));
+      const a = opts?.actor;
+      const caller: Caller = !a ? { kind: 'system', id: null, name: 'Conductor' }
+        : a.kind === 'agent' ? { kind: 'agent', id: a.id ?? null, name: agentName(orgId, a.id) }
+        : a.kind === 'human' ? { kind: 'owner', id: null, name: 'Owner' } : { kind: 'system', id: null, name: 'Conductor' };
+      const { value, readOnly } = await backends.call(`${orgId}/${m.slug}`, locate(orgId, m), tool, args, { readOnlyOnly: opts?.readOnlyOnly, caller });
+      if (!readOnly) ctx.emit('app.data', { orgId, app: m.slug, key: `tool:${tool}`, change: 'set' });
+      return value;
+    },
+    close: () => backends.close(),
     setPreviewer(fn) { previewer = fn; },
     async preview(orgId, slug, opts) {
       const a = service.get(orgId, slug);
@@ -259,7 +301,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
       const now = kernel.clock.now();
       const base: AppManifest = {
         slug: input.slug, name: input.name, description: '', icon: null, entry: 'index.html',
-        mounts: { page: true, record: [], overview: false }, height: null, pinned: true, position: active, status: 'active', version: 1,
+        mounts: { page: true, record: [], overview: false }, height: null, pinned: true, server: null, position: active, status: 'active', version: 1,
         creatorKind: kindOf(actor), creatorId: actor.id ?? null, updatedByKind: kindOf(actor), updatedById: actor.id ?? null, createdAt: now, updatedAt: now,
       };
       const { slug: _slug, ...patch } = input;
@@ -350,6 +392,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
       const m = get(orgId, slug);
       assertMayRemove(orgId, actor, m);
       const dir = dirOf(orgId, slug);
+      void backends.stop(`${orgId}/${m.slug}`);
       rmSync(dir, { recursive: true, force: true });
       kernel.audit.record({ orgId, actor, action: 'app.deleted', entityKind: 'app', entityId: slug, data: { name: m.name, version: m.version } });
       ctx.emit('app.changed', { orgId, app: slug, change: 'deleted', version: m.version });
@@ -393,7 +436,8 @@ export function appIndex(k: Kernel, apps: WorkspaceAppService | undefined, orgId
   if (!apps) return undefined;
   try {
     return apps.list(orgId).slice(0, 25).map((a) => ({
-      slug: a.slug, name: a.name, description: a.description.slice(0, 200), version: a.version,
+      slug: a.slug, name: a.name, description: a.description.slice(0, 300), version: a.version,
+      backend: a.server ? (a.toolNames ?? []) : null,
       mounts: [a.mounts.page ? 'page' : null, ...a.mounts.record.map((t) => `record:${t}`), a.mounts.overview ? 'overview' : null].filter((x): x is string => !!x),
     }));
   } catch (err) {

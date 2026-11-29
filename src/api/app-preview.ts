@@ -178,6 +178,19 @@ export function createAppPreviewer(d: PreviewerDeps): Previewer {
           if (res.statusCode >= 400) throw new Error(`could not load ${path} (HTTP ${res.statusCode})`);
           return `data:${String(res.headers['content-type'] ?? 'application/octet-stream').split(';')[0]};base64,${res.rawPayload.toString('base64')}`;
         }
+        case 'appcall': {
+          const target = params.app === undefined ? app.slug : String(params.app);
+          const tool = String(params.tool ?? '');
+          const args = params.args && typeof params.args === 'object' && !Array.isArray(params.args) ? params.args as Record<string, unknown> : {};
+          try {
+            const v = await d.apps.callTool(orgId, target, tool, args, { readOnlyOnly: true });
+            calls.push({ call: `${target}.${tool}`, ok: true });
+            return v;
+          } catch (e) {
+            calls.push({ call: `${target}.${tool}`, ok: false, note: errorMessage(e).slice(0, 300) });
+            throw e;
+          }
+        }
         case 'navigate': notes.push(`navigate → ${String(params.path)}`); return true;
         case 'toast': notes.push(`toast: ${String(params.message ?? '').slice(0, 200)}`); return true;
         case 'log': errors.push(`app error: ${String(params.message ?? '').slice(0, 300)}`); return true;
