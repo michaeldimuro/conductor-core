@@ -13,6 +13,7 @@ import { toast } from '../lib/toast.js';
 import { errorText } from '../lib/api.js';
 import { NUMERIC_TYPES, fieldText, listFields, recordImages, recordSearchText, rollupText, stageTone, visibleFields } from '../lib/trackers.js';
 import { Picture } from '../components/picture.js';
+import { PinButton } from '../components/pin.js';
 
 type View = 'pipeline' | 'table';
 
@@ -169,7 +170,7 @@ export function TrackerPage() {
   const recs = useQuery(detail.data ? k(org.id, 'tracker', slug, 'records') : null, () => api.listTrackerRecords(org.id, slug, { limit: 2000 }), { orgId: org.id, events: ['tracker.record'] });
 
   if (!detail.data) {
-    if (detail.error && isNotFound(detail.error)) return <div className="page page-narrow"><Empty icon="search" title="Tracker not found"><Link to={`${base}/trackers`}>All trackers</Link></Empty></div>;
+    if (detail.error && isNotFound(detail.error)) return <div className="page page-narrow"><Empty icon="search" title="Tracker not found"><Link to={`${base}/apps`}>All apps</Link></Empty></div>;
     return <div className="page">{detail.error ? <ErrorNote error={detail.error} retry={detail.reload} /> : <Loading />}</div>;
   }
   const { tracker: t, summary: s } = detail.data;
@@ -179,8 +180,8 @@ export function TrackerPage() {
 
   return (
     <div className={`page${view === 'pipeline' ? ' board-page' : ''}`}>
-      <PageHead eyebrow={<Link to={`${base}/trackers`}>Trackers</Link>} title={t.name} sub={<>{t.description || `Every ${t.itemLabel} your agents are working.`} <span className="muted">· {creator}</span></>}
-        actions={<Button icon="add" variant="primary" onClick={() => setAdding(true)}>New {t.itemLabel}</Button>} />
+      <PageHead eyebrow={<Link to={`${base}/apps`}>Apps</Link>} title={t.name} sub={<>{t.description || `Every ${t.itemLabel} your agents are working.`} <span className="muted">· {creator}</span></>}
+        actions={<><PinButton kind="tracker" slug={t.slug} pinned={t.pinned} /><Button icon="add" variant="primary" onClick={() => setAdding(true)}>New {t.itemLabel}</Button></>} />
       <Tiles t={t} s={s} />
       <div className="toolbar spread">
         <Segmented label="View" value={view} onChange={(v) => setParam('view', v === 'pipeline' ? null : v)} options={[{ value: 'pipeline', label: 'Pipeline' }, { value: 'table', label: 'Table' }]} />

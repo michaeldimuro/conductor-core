@@ -55,6 +55,8 @@ export const appDefinition = z.strictObject({
   height: z.number().int().min(60).max(4000).optional(),
   position: z.number().int().min(0).max(1000).optional(),
   status: z.enum(['active', 'archived']).optional(),
+  /** Listed in the sidebar (page apps). The owner's choice: agents cannot set it. */
+  pinned: z.boolean().optional(),
 });
 export type AppDefinition = z.input<typeof appDefinition>;
 
@@ -81,6 +83,8 @@ export interface AppManifest {
   entry: string;
   mounts: { page: boolean; record: string[]; overview: boolean };
   height: number | null;
+  /** Listed in the sidebar (when it has a page). */
+  pinned: boolean;
   position: number;
   status: 'active' | 'archived';
   /** Bumped on every change to the definition or the files: frames reload on a new version. */

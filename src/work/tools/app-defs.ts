@@ -17,7 +17,7 @@ const appRef = z.string().trim().min(1).max(60).describe('App slug, e.g. "deal-g
 export const APP_GUIDE = `# Workspace apps — build anything into the dashboard
 
 An app is a folder of web files you write (index.html plus any JS, CSS, images, fonts, JSON). The dashboard runs it in a sandboxed frame:
-- mounts.page (default true): its own page, listed in the sidebar under "Workspace".
+- mounts.page (default true): its own page, listed under Apps (the owner pins the ones they want in the sidebar).
 - mounts.record: ["deals"]: a panel inside every record of those trackers (the record is in conductor.context.mount).
 - mounts.overview: true: a widget on the Today page.
 There is no fixed layout, component set, field type or count limit: what your files render is what the owner sees. Load any library from a CDN (React, Vue, Chart.js, D3, Leaflet, Tailwind, three.js…) with <script src="https://…"> or ES module imports; pictures, video, fonts and iframes from any https host work; fetch() to public https APIs works. Relative URLs between your own files work. Keep big data out of HTML: put it in app data or a JSON file.

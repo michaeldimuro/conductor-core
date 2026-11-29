@@ -62,6 +62,8 @@ export const trackerPatch = z.strictObject({
   stages: z.array(stageInput).min(1).max(TRACKER_LIMITS.stages).optional(),
   goalId: z.string().min(1).max(200).nullable().optional(),
   position: z.number().int().min(0).max(1000).optional(),
+  /** Listed in the sidebar. The owner's choice. */
+  pinned: z.boolean().optional(),
   status: z.enum(['active', 'archived']).optional(),
 });
 export type TrackerPatch = z.input<typeof trackerPatch>;

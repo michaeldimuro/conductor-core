@@ -64,6 +64,8 @@ export const trackers = sqliteTable(
     goalId: text('goal_id'),
     /** Order in the dashboard navigation. */
     position: integer('position').notNull().default(0),
+    /** Listed in the sidebar (the owner pins it from Apps or its page). */
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
     status: text('status', { enum: ['active', 'archived'] }).notNull().default('active'),
     creatorKind: text('creator_kind', { enum: ['human', 'agent', 'system'] }).notNull().default('human'),
     creatorId: text('creator_id'),

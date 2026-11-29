@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AppFrame } from '../components/app-frame.js';
+import { PinButton } from '../components/pin.js';
 import { Button, Chip, ConfirmButton, Empty, ErrorNote, Loading, Modal, PageHead } from '../components/ui.js';
 import { api, isNotFound } from '../lib/api.js';
 import type { AppDetail } from '../lib/api.js';
@@ -40,7 +41,7 @@ function Details({ d, onClose }: { d: AppDetail; onClose: () => void }) {
           {a.mounts.record.map((t) => <Chip key={t} tone="info">On {t} records</Chip>)}
         </div>
         <div className="row">
-          <Button small icon={a.mounts.page ? 'close' : 'add'} busy={toggle.busy} onClick={() => void toggle.run({ page: !a.mounts.page })}>{a.mounts.page ? 'Remove from navigation' : 'Show as a page'}</Button>
+          <Button small icon={a.mounts.page ? 'close' : 'add'} busy={toggle.busy} onClick={() => void toggle.run({ page: !a.mounts.page })}>{a.mounts.page ? 'Hide its page' : 'Show as a page'}</Button>
           <Button small icon={a.mounts.overview ? 'close' : 'add'} busy={toggle.busy} onClick={() => void toggle.run({ overview: !a.mounts.overview })}>{a.mounts.overview ? 'Remove from Today' : 'Show on Today'}</Button>
           <Button small icon="archive" busy={setStatus.busy} onClick={() => void setStatus.run(a.status === 'active' ? 'archived' : 'active')}>{a.status === 'active' ? 'Archive' : 'Restore'}</Button>
           <ConfirmButton small danger variant="quiet" icon="remove" label="Delete" title={`Delete ${a.name}`} confirmLabel="Delete" message="The app, its files and its data are removed for good." onConfirm={() => remove.run().then((r) => { if (r) nav(`${base}/apps`); })} />
@@ -93,6 +94,7 @@ export function AppPage() {
         title={<span className="row row-tight"><AppGlyph app={a} size={20} />{a.name}</span>}
         sub={<>{builtBy(a, dir)} · v{a.version} · updated {ago(a.updatedAt)}{a.status === 'archived' ? ' · archived' : ''}</>}
         actions={<>
+          {a.mounts.page ? <PinButton kind="app" slug={a.slug} pinned={a.pinned} /> : null}
           <Button small icon="refresh" onClick={() => setReload((n) => n + 1)}>Reload</Button>
           <Button small icon="description" onClick={() => setParams({ details: '1' })}>How it&apos;s built</Button>
         </>}

@@ -150,7 +150,8 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
 
   const readManifest = (dir: string): AppManifest | null => {
     try {
-      return JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as AppManifest;
+      const m = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as AppManifest;
+      return { ...m, pinned: m.pinned ?? m.mounts.page };
     } catch {
       return null;
     }
@@ -211,6 +212,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
     if (p.height !== undefined) next.height = p.height;
     if (p.position !== undefined) next.position = p.position;
     if (p.status !== undefined) next.status = p.status;
+    if (p.pinned !== undefined) next.pinned = p.pinned;
     if (p.mounts?.page !== undefined) next.mounts.page = p.mounts.page;
     if (p.mounts?.record !== undefined) next.mounts.record = [...new Set(p.mounts.record)];
     if (p.mounts?.overview !== undefined) next.mounts.overview = p.mounts.overview;
@@ -240,6 +242,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
 
     define(orgId, raw, actor) {
       const input = parse(appDefinition, raw);
+      if (input.pinned !== undefined && actor.kind !== 'human') throw forbidden('pinning an app to the sidebar is the owner\'s choice');
       assertMayBuild(orgId, actor);
       const current = find(orgId, input.slug);
       if (current) {
@@ -256,7 +259,7 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
       const now = kernel.clock.now();
       const base: AppManifest = {
         slug: input.slug, name: input.name, description: '', icon: null, entry: 'index.html',
-        mounts: { page: true, record: [], overview: false }, height: null, position: active, status: 'active', version: 1,
+        mounts: { page: true, record: [], overview: false }, height: null, pinned: true, position: active, status: 'active', version: 1,
         creatorKind: kindOf(actor), creatorId: actor.id ?? null, updatedByKind: kindOf(actor), updatedById: actor.id ?? null, createdAt: now, updatedAt: now,
       };
       const { slug: _slug, ...patch } = input;

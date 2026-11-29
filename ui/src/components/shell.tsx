@@ -199,21 +199,19 @@ const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (
 
 /** The org's own pages: one entry per tracker and per workspace app its agents built. */
 function WorkspaceNav({ orgId, base }: { orgId: string; base: string }) {
-  const q = useTrackers(orgId);
-  const list = q.data ?? [];
-  const pages = (useApps(orgId).data ?? []).filter((a) => a.mounts.page);
+  const trackers = (useTrackers(orgId).data ?? []).filter(({ tracker: t }) => t.pinned);
+  const pages = (useApps(orgId).data ?? []).filter((a) => a.mounts.page && a.pinned);
   return (
     <div className="rail-group">
       <h2 className="rail-title">Workspace</h2>
       <ul className="rail-main">
-        {list.map(({ tracker: t, summary: s }) => (
-          <li key={t.id}><NavLink to={`${base}/trackers/${t.slug}`}><Icon name="grid" className="nav-icon" /><span className="grow truncate">{t.name}</span>{s.open > 0 ? <span className="rail-count">{s.open}</span> : null}</NavLink></li>
-        ))}
-        <li><NavLink to={`${base}/trackers`} end><Icon name="list" className="nav-icon" /><span className="grow">{list.length ? 'All trackers' : 'Trackers'}</span></NavLink></li>
         {pages.map((a) => (
           <li key={a.slug}><NavLink to={`${base}/apps/${a.slug}`}><AppGlyph app={a} /><span className="grow truncate">{a.name}</span></NavLink></li>
         ))}
-        <li><NavLink to={`${base}/apps`} end><Icon name="apps" className="nav-icon" /><span className="grow">{pages.length ? 'All apps' : 'Apps'}</span></NavLink></li>
+        {trackers.map(({ tracker: t, summary: s }) => (
+          <li key={t.id}><NavLink to={`${base}/trackers/${t.slug}`}><Icon name="grid" className="nav-icon" /><span className="grow truncate">{t.name}</span>{s.open > 0 ? <span className="rail-count">{s.open}</span> : null}</NavLink></li>
+        ))}
+        <li><NavLink to={`${base}/apps`} end><Icon name="apps" className="nav-icon" /><span className="grow">{pages.length || trackers.length ? 'All apps' : 'Apps'}</span></NavLink></li>
       </ul>
     </div>
   );

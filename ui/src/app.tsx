@@ -32,7 +32,6 @@ import { SignIn } from './pages/SignIn.js';
 import { Skills } from './pages/Skills.js';
 import { Takeover } from './pages/Takeover.js';
 import { TrackerPage } from './pages/TrackerPage.js';
-import { Trackers } from './pages/Trackers.js';
 import { Apps } from './pages/Apps.js';
 import { AppPage } from './pages/AppPage.js';
 
@@ -75,7 +74,7 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
         <Route path="issues/:issue" element={<IssueDetail />} />
         <Route path="routines" element={<Routines />} />
         <Route path="goals" element={<Goals />} />
-        <Route path="trackers" element={<Trackers />} />
+        <Route path="trackers" element={<Navigate to="../apps" replace />} />
         <Route path="trackers/:tracker" element={<TrackerPage />} />
         <Route path="apps" element={<Apps />} />
         <Route path="apps/:app" element={<AppPage />} />

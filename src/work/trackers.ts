@@ -152,7 +152,7 @@ export function createTrackerService(kernel: Kernel, org: OrgService): TrackerSe
         const row: Tracker = {
           id: newId('tracker'), orgId, slug, name: input.name, description: input.description ?? '', itemLabel: input.itemLabel ?? 'item',
           icon: input.icon ?? null, fields, stages: input.stages, goalId: checkGoal(orgId, input.goalId), position: input.position ?? count,
-          status: 'active', creatorKind: actorKind(actor), creatorId: actor.id ?? null, createdAt: now, updatedAt: now,
+          pinned: false, status: 'active', creatorKind: actorKind(actor), creatorId: actor.id ?? null, createdAt: now, updatedAt: now,
         };
         db.insert(trackers).values(row).run();
         audit(orgId, actor, 'tracker.created', row.id, { name: row.name, slug, fields: fields.map((f) => f.key), stages: input.stages.map((s) => s.key) });
@@ -185,6 +185,7 @@ export function createTrackerService(kernel: Kernel, org: OrgService): TrackerSe
           ...(patch.icon !== undefined ? { icon: patch.icon } : {}),
           ...(patch.goalId !== undefined ? { goalId: checkGoal(orgId, patch.goalId) } : {}),
           ...(patch.position !== undefined ? { position: patch.position } : {}),
+          ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
           ...(patch.status !== undefined ? { status: patch.status } : {}),
           fields, stages, updatedAt: kernel.clock.now(),
         };

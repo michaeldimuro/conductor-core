@@ -71,6 +71,13 @@
       "when": 1795719499358,
       "tag": "0009_memory_graph",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795933840369,
+      "tag": "0010_tracker_pins",
+      "breakpoints": true
     }
   ]
 }

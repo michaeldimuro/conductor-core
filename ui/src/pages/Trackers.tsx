@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/icons.js';
 import { Chip, Empty, ErrorNote, Loading, PageHead } from '../components/ui.js';
@@ -7,11 +8,12 @@ import { useDirectory, useOrg } from '../lib/org.js';
 import { NUMERIC_TYPES, rollupText, stageTone, useTrackers, visibleFields } from '../lib/trackers.js';
 
 /** A tracker at a glance: open count, the main money roll-up and the count per stage. */
-export function TrackerCard({ item, base }: { item: TrackerListItem; base: string }) {
+export function TrackerCard({ item, base, pin }: { item: TrackerListItem; base: string; pin?: ReactNode }) {
   const { tracker: t, summary: s } = item;
   const money = visibleFields(t).find((f) => NUMERIC_TYPES.has(f.type) && f.rollup && f.rollup !== 'none');
   return (
-    <li>
+    <li className={pin ? 'tile-pinnable' : undefined}>
+      {pin}
       <Link className="trk-tile" to={`${base}/trackers/${t.slug}`}>
         <span className="trk-tile-head"><strong>{t.name}</strong>{s.overdue ? <Chip tone="stop">{s.overdue} overdue</Chip> : null}</span>
         <span className="trk-tile-value">{s.open}<span className="muted"> open {t.itemLabel}s</span></span>

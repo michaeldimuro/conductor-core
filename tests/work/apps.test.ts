@@ -85,6 +85,26 @@ describe('workspace apps: agent-built micro apps in the dashboard', () => {
     expect(apps.resolveFile(f.org.id, 'board', '../manifest.json')).toBeNull();
   });
 
+  it('the owner pins apps and trackers to the sidebar; agents cannot', async () => {
+    await tools.call(toolCtx(f.dev), 'define_app', { slug: 'pipe', name: 'Pipeline' });
+    expect(apps.get(f.org.id, 'pipe').pinned).toBe(true);
+    expect(() => apps.define(f.org.id, { slug: 'pipe', pinned: false }, { kind: 'agent', id: f.dev.id })).toThrow(/owner's choice/);
+    expect(errorOf(await tools.call(toolCtx(f.dev), 'define_app', { slug: 'pipe', pinned: false }))).toBeTruthy();
+    expect(apps.update(f.org.id, 'pipe', { pinned: false, name: 'Deal Pipeline' }, OWNER)).toMatchObject({ pinned: false, name: 'Deal Pipeline' });
+    // Apps from before pins: pinned when they have a page.
+    const { writeFileSync, readFileSync } = await import('node:fs');
+    const file = `${k.paths.appDir(f.org.slug, 'pipe')}/manifest.json`;
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    delete raw.pinned;
+    writeFileSync(file, JSON.stringify(raw));
+    expect(apps.get(f.org.id, 'pipe').pinned).toBe(true);
+
+    const trackers = createTrackerService(k, org);
+    const t = trackers.create(f.org.id, { name: 'Deals', stages: [{ key: 'lead', label: 'Lead' }] }, OWNER);
+    expect(t.pinned).toBe(false);
+    expect(trackers.update(f.org.id, t.slug, { pinned: true }, OWNER).pinned).toBe(true);
+  });
+
   it('has no count or size limits', async () => {
     for (let i = 0; i < 70; i++) apps.define(f.org.id, { slug: `app-${i}`, name: `App ${i}` }, OWNER);
     await tools.call(toolCtx(f.dev), 'write_app_files', { app: 'app-0', files: Array.from({ length: 150 }, (_, i) => ({ path: `p/${i}.json`, content: '{}' })) });

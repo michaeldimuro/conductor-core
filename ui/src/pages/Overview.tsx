@@ -52,7 +52,7 @@ function WorkspaceSection({ orgId, base }: { orgId: string; base: string }) {
   const q = useTrackers(orgId);
   if (!q.data?.length) return null;
   return (
-    <Section id="t-workspace" title="Workspace" action={<Link to={`${base}/trackers`}>All trackers</Link>}>
+    <Section id="t-workspace" title="Workspace" action={<Link to={`${base}/apps`}>All apps</Link>}>
       <ul className="trk-tiles trk-tiles-compact">{q.data.slice(0, 4).map((item) => <TrackerCard key={item.tracker.id} item={item} base={base} />)}</ul>
     </Section>
   );
