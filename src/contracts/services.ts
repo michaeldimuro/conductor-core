@@ -498,7 +498,7 @@ export interface BrowserService {
   listProfiles(orgId: string): BrowserProfile[];
   /** Engine, headed mode and 1Password vault allowlist of a profile (settings without a column). */
   profileSettings(orgId: string, profileId: string): BrowserProfileSettings;
-  /** `conductor-browser` tools: navigate, snapshot, click, type, select, screenshot, extract, download, upload, tabs, evaluate, fill_secret, request_human. */
+  /** `conductor-browser` tools: navigate, snapshot, click, type, select, screenshot, extract, download, upload, tabs, evaluate, fill_secret, restart, request_human. */
   toolProvider(): BuiltinToolProvider;
 
   listSessions(orgId: string, filter?: { status?: BrowserSession['status'] }): BrowserSession[];
@@ -527,7 +527,7 @@ export interface BrowserService {
   ownerTakeover?(orgId: string, runId: string, actor: Actor): Promise<{ session: BrowserSession; shareUrl: string; token: string }>;
   /** Release the run's profile lease and close its context. */
   endRun(runId: string): Promise<void>;
-  /** Release leases held by runs that are no longer alive (crash recovery). */
+  /** Release leases held by runs that are no longer alive (crash recovery and the periodic sweep), and stop their browsers. */
   recoverLeases(liveRunIds: string[]): void;
   shutdown(): Promise<void>;
 }

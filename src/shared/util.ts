@@ -98,6 +98,27 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Thrown by `withTimeout` when the deadline passes first. */
+export class TimeoutError extends Error {
+  constructor(readonly what: string, readonly ms: number) {
+    super(`${what} did not finish within ${Math.round(ms / 1000)}s`);
+    this.name = 'TimeoutError';
+  }
+}
+
+/**
+ * Settle with `p`, or reject with a TimeoutError after `ms`. The work behind `p`
+ * keeps going: the caller has to tear down whatever it was waiting on.
+ */
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TimeoutError(what, ms)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
+}
+
 /** Rough token estimate (4 chars/token) for context budgeting. */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);

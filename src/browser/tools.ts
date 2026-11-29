@@ -4,7 +4,7 @@ import type { Page } from 'playwright';
 import type { BuiltinToolProvider, ToolCallContext, ToolDef, ToolResult } from '../contracts/tools.js';
 import { AUTONOMY } from '../contracts/types.js';
 import { errorMessage, invalid, notFound } from '../shared/errors.js';
-import { sha256, truncate } from '../shared/util.js';
+import { sha256, TimeoutError, truncate, withTimeout } from '../shared/util.js';
 import { ATTACH_HINT, saveArtifact, screenshotName } from './artifacts.js';
 import { checkNavigation, hostOf } from './domains.js';
 import { isOpReference, opVault, readOnePassword } from './onepassword.js';
@@ -12,7 +12,7 @@ import type { RunBrowser } from './engine.js';
 import { ATTRIBUTES_JS, LINKS_JS, MARK_SECRET_JS, SECRET_FIELDS_SELECTOR, TABLES_JS } from './page-scripts.js';
 import { touchesSensitiveDomain } from './sensitive.js';
 import type { TakeoverManager } from './takeover.js';
-import { isToolName, toolDefs, type ToolName } from './tool-defs.js';
+import { EVALUATE_TIMEOUT_MS, isToolName, TOOL_TIMEOUT_MS, toolDefs, type ToolName } from './tool-defs.js';
 import {
   actAndSettle, afterAction, errorResult, failure, gateElementAction, hasTarget, locate, locateField, pageResult, parseArgs,
   publicUrl, runAgentScript, safeFileName, workspaceFile, workspaceRelative, type Call, type ToolEnv,
@@ -29,7 +29,7 @@ function artifactOf(c: Call, file: string): { artifact?: string; attach?: string
 
 const agentActor = (c: Call) => ({ kind: 'agent' as const, id: c.ctx.agentId, runId: c.ctx.runId });
 
-const handlers: Record<Exclude<ToolName, 'request_human'>, Handler> = {
+const handlers: Record<Exclude<ToolName, 'request_human' | 'restart'>, Handler> = {
   async navigate(c, args) {
     const a = parseArgs('navigate', args);
     const check = checkNavigation(a.url, c.env.engine.profileOf(c.rb).domainAllowlist);
@@ -273,6 +273,34 @@ const handlers: Record<Exclude<ToolName, 'request_human'>, Handler> = {
   },
 };
 
+/**
+ * A tool call ran past its ceiling: the tab is almost always stuck in a script or a
+ * load that will never finish. Swap in a fresh tab on the same URL so the run keeps
+ * its browser (and its time), and tell the agent plainly what happened and what to do.
+ */
+async function timedOut(env: ToolEnv, ctx: ToolCallContext, rb: RunBrowser, tool: string, e: TimeoutError): Promise<ToolResult> {
+  let reopened: string | null = null;
+  try {
+    reopened = await env.engine.recoverTab(rb, rb.page);
+  } catch {
+    /* the browser itself is stuck: the agent can call restart */
+  }
+  env.kernel.audit.record({
+    orgId: ctx.orgId, actor: { kind: 'agent' as const, id: ctx.agentId, runId: ctx.runId }, action: 'browser.tool_timed_out', entityKind: 'browser_profile', entityId: rb.profileId,
+    runId: ctx.runId, issueId: ctx.issueId ?? undefined, data: { tool, timeoutMs: e.ms, recovered: reopened !== null },
+  });
+  const why = tool === 'evaluate'
+    ? 'The script was most likely waiting on something that never came (a fetch with no timeout, an endless loop, a promise that never resolves).'
+    : 'The page was most likely stuck loading or running a script.';
+  const next = reopened !== null
+    ? `The stuck tab was closed and a fresh tab is open${/^https?:/i.test(reopened) ? ` on ${publicUrl(reopened)}` : ''}; your logins are kept, so continue from there.`
+    : 'A fresh tab could not be opened: call `conductor-browser__restart` for a new browser (logins are kept), then continue.';
+  const tip = tool === 'evaluate'
+    ? ' Split the work into smaller scripts (one short batch per call) and give each fetch `signal: AbortSignal.timeout(15000)`.'
+    : '';
+  return errorResult(`${tool} did not finish within ${Math.round(e.ms / 1000)}s and was stopped. ${why} ${next}${tip}`);
+}
+
 /** The `conductor-browser` builtin tool server. */
 export function createToolProvider(env: ToolEnv, takeover: TakeoverManager): BuiltinToolProvider {
   return {
@@ -298,14 +326,31 @@ export function createToolProvider(env: ToolEnv, takeover: TakeoverManager): Bui
         if (lock) return errorResult(lock);
         if (tool === 'request_human') return await takeover.requestHuman(ctx, parseArgs('request_human', args).reason);
         parseArgs(tool, args); // reject bad input before launching a browser
-        rb = await env.engine.acquire({ orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId });
+        const identity = { orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId };
+        if (tool === 'restart') {
+          // Bounded: a stuck browser is killed rather than waited on. Logins persist in the profile.
+          await env.engine.close(ctx.runId);
+          rb = await env.engine.acquire(identity);
+          env.kernel.audit.record({
+            orgId: ctx.orgId, actor: { kind: 'agent' as const, id: ctx.agentId, runId: ctx.runId }, action: 'browser.restarted', entityKind: 'browser_profile', entityId: rb.profileId,
+            runId: ctx.runId, issueId: ctx.issueId ?? undefined,
+          });
+          return pageResult({ ctx, rb, page: await env.engine.activePage(rb), env }, { restarted: true, note: 'Fresh browser on the same profile. Navigate to continue.' });
+        }
+        rb = await env.engine.acquire(identity);
         rb.blockedHosts = [];
         const page = await env.engine.activePage(rb);
         const parked = await env.engine.enforceAllowlist(rb, page);
         if (parked && tool !== 'navigate' && tool !== 'tabs') {
           return errorResult(`navigation blocked: ${parked} is not on this browser profile's domain allowlist`);
         }
-        return await handlers[tool]({ ctx, rb, page, env }, args);
+        const limit = Math.min(env.toolTimeoutMs ?? TOOL_TIMEOUT_MS, tool === 'evaluate' ? EVALUATE_TIMEOUT_MS : Infinity);
+        try {
+          return await withTimeout(handlers[tool]({ ctx, rb, page, env }, args), limit, tool);
+        } catch (e) {
+          if (!(e instanceof TimeoutError)) throw e;
+          return await timedOut(env, ctx, rb, tool, e);
+        }
       } catch (e) {
         return failure(env, rb ?? env.engine.peek(ctx.runId), e);
       }

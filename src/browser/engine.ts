@@ -8,8 +8,9 @@ import type { Kernel } from '../contracts/kernel.js';
 import type { BrowserProfile } from '../contracts/rows.js';
 import { SYSTEM } from '../contracts/types.js';
 import { ConductorError, errorMessage, forbidden } from '../shared/errors.js';
-import { redact } from '../shared/util.js';
+import { redact, TimeoutError, withTimeout } from '../shared/util.js';
 import { scrubPlaintextStores } from './at-rest.js';
+import { profileProcesses, type ProfileProcesses } from './processes.js';
 import { decryptJar, encryptJar } from './crypto.js';
 import { hostOf, isUrlAllowed } from './domains.js';
 import { SENSITIVE_VALUES_JS } from './page-scripts.js';
@@ -41,7 +42,15 @@ export interface EngineOptions {
   headless: boolean;
   actionTimeoutMs?: number;
   navigationTimeoutMs?: number;
+  /** Ceiling on each teardown step (saving cookies, closing the browser) before it is forced. Default 10s. */
+  closeStepTimeoutMs?: number;
+  /** Whether a run is still in flight. A lease held by an ended run is then taken over instead of refused. */
+  isRunAlive?: (runId: string) => boolean;
+  /** Finds and kills Chrome processes left on a profile folder (tests substitute it). */
+  processes?: ProfileProcesses;
 }
+
+const DEFAULT_CLOSE_STEP_MS = 10_000;
 
 export interface RunIdentity {
   orgId: string;
@@ -53,6 +62,10 @@ export interface RunIdentity {
 export class BrowserEngine {
   private readonly runs = new Map<string, RunBrowser>();
   private readonly launching = new Map<string, Promise<RunBrowser>>();
+  /** Teardowns in progress: a second close joins the first, and a takeover waits for it. */
+  private readonly closing = new Map<string, Promise<void>>();
+  /** Runs whose close gave up waiting for their launch: the launch closes itself when it lands. */
+  private readonly abandoned = new Set<string>();
 
   constructor(private readonly kernel: Kernel, private readonly profiles: ProfileStore, private readonly opts: EngineOptions) {}
 
@@ -76,13 +89,26 @@ export class BrowserEngine {
     return p;
   }
 
+  private get processes(): ProfileProcesses {
+    return this.opts.processes ?? profileProcesses;
+  }
+
+  private get closeStepMs(): number {
+    return this.opts.closeStepTimeoutMs ?? DEFAULT_CLOSE_STEP_MS;
+  }
+
   private async launch(id: RunIdentity): Promise<RunBrowser> {
     const profile = this.profiles.ensure(id.orgId, id.agentId);
-    this.profiles.acquireLease(id.orgId, profile.id, id.runId);
+    const deadHolder = this.profiles.acquireLease(id.orgId, profile.id, id.runId, this.opts.isRunAlive);
     try {
+      // A run that ended without closing its browser: finish (or force) that close before reusing the folder.
+      if (deadHolder) await this.close(deadHolder);
       const dir = this.profiles.dir(profile);
       const settings = this.profiles.settings(profile);
       const engine = settings.engine;
+      // We hold the lease, so any Chrome still on this folder belongs to a run that is gone
+      // (a wedged close, or a daemon restart that left it behind). It would block the launch.
+      if (engine.kind !== 'cdp') await this.reapStrays(id, profile.id, dir);
       let context: BrowserContext;
       let browser: Browser | null = null;
       if (engine.kind === 'cdp') {
@@ -145,6 +171,11 @@ export class BrowserEngine {
         this.profiles.releaseLease(rb.orgId, rb.profileId, rb.runId);
       });
       this.runs.set(id.runId, rb);
+      if (this.abandoned.delete(id.runId)) {
+        // The run ended while we were still launching: nobody will use this browser.
+        void this.close(id.runId);
+        return rb;
+      }
       this.kernel.audit.record({
         orgId: id.orgId, actor: { kind: 'agent', id: id.agentId, runId: id.runId }, action: 'browser.lease_acquired',
         entityKind: 'browser_profile', entityId: profile.id, runId: id.runId, data: { engine: engine.kind },
@@ -264,29 +295,87 @@ export class BrowserEngine {
     renameSync(tmp, file);
   }
 
+  /** Kill Chrome processes left on a profile folder this engine has no live browser on. */
+  private async reapStrays(id: RunIdentity, profileId: string, dir: string): Promise<void> {
+    if ([...this.runs.values()].some((rb) => rb.profileDir === dir)) return;
+    const killed = await this.processes.kill(dir).catch(() => []);
+    if (killed.length === 0) return;
+    this.kernel.log.warn({ runId: id.runId, profileId, pids: killed }, 'killed a browser left running on the profile by an ended run');
+    this.kernel.audit.record({
+      orgId: id.orgId, actor: SYSTEM, action: 'browser.stray_killed', entityKind: 'browser_profile', entityId: profileId, runId: id.runId,
+      data: { pids: killed },
+    });
+    await new Promise((r) => setTimeout(r, 300)); // let the OS reap them and drop the folder lock
+  }
+
   /**
    * Persist the storage state encrypted, close the context (or detach from an
    * external Chrome), remove Chromium's plaintext stores and release the lease.
    * At rest the profile directory then holds credentials only inside `cookies.enc`.
+   *
+   * Every step is bounded: a page stuck in a script can make Playwright wait
+   * forever, and the lease is only freed at the end. A step that does not finish
+   * in time is forced (cookies are saved without page storage, the browser is
+   * killed), and the lease is always released.
    */
-  async close(runId: string): Promise<void> {
-    await this.launching.get(runId)?.catch(() => {});
+  close(runId: string): Promise<void> {
+    const inFlight = this.closing.get(runId);
+    if (inFlight) return inFlight;
+    const p = this.closeNow(runId).finally(() => this.closing.delete(runId));
+    this.closing.set(runId, p);
+    return p;
+  }
+
+  private async closeNow(runId: string): Promise<void> {
+    const step = this.closeStepMs;
+    const launching = this.launching.get(runId);
+    if (launching) {
+      try {
+        await withTimeout(launching.catch(() => {}), step, 'launching the browser');
+      } catch {
+        this.abandoned.add(runId); // it closes itself when (if) the launch lands; a failed launch releases its own lease
+        return;
+      }
+    }
     const rb = this.runs.get(runId);
     if (!rb) return;
     this.runs.delete(runId);
     let sealed = false;
     try {
-      await this.flushCookies(rb);
+      await withTimeout(this.flushCookies(rb), step, 'saving the cookie jar');
       sealed = true;
     } catch (e) {
-      this.kernel.log.warn({ err: errorMessage(e), runId }, 'could not persist encrypted cookie jar');
+      this.kernel.log.warn({ err: errorMessage(e), runId }, 'could not persist the full storage state; saving cookies only');
+      // Page storage is read through the pages, which a stuck script blocks; cookies come from the browser itself.
+      try {
+        await withTimeout(this.flushCookiesOnly(rb), step, 'saving cookies');
+        sealed = true;
+      } catch (e2) {
+        this.kernel.log.warn({ err: errorMessage(e2), runId }, 'could not persist encrypted cookie jar');
+      }
     }
+    let forced = false;
     try {
       if (rb.browser) {
-        for (const p of rb.ownedPages) await p.close().catch(() => {});
-        await rb.browser.close();
+        for (const p of rb.ownedPages) await withTimeout(p.close(), step, 'closing a tab').catch(() => {});
+        await withTimeout(rb.browser.close(), step, 'detaching from Chrome');
       } else {
-        await rb.context.close();
+        await withTimeout(rb.context.close(), step, 'closing the browser');
+      }
+    } catch (e) {
+      this.kernel.log.warn({ err: errorMessage(e), runId }, 'browser context did not close cleanly');
+      if (!rb.browser && e instanceof TimeoutError) {
+        // Never the owner's own Chrome (CDP): only a browser we launched on our own profile folder.
+        const killed = await this.processes.kill(rb.profileDir).catch(() => []);
+        forced = true;
+        this.kernel.audit.record({
+          orgId: rb.orgId, actor: SYSTEM, action: 'browser.force_closed', entityKind: 'browser_profile', entityId: rb.profileId, runId,
+          data: { pids: killed, reason: e.message },
+        });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    } finally {
+      if (!rb.browser) {
         // Only when the jar was written: otherwise the plaintext store is the last copy of the login.
         if (sealed) {
           const { failed } = scrubPlaintextStores(rb.profileDir);
@@ -295,14 +384,51 @@ export class BrowserEngine {
           this.kernel.log.warn({ runId, profileId: rb.profileId }, 'browser profile left unencrypted at rest: the cookie jar could not be written');
         }
       }
-    } catch (e) {
-      this.kernel.log.warn({ err: errorMessage(e), runId }, 'browser context did not close cleanly');
-    } finally {
       this.profiles.releaseLease(rb.orgId, rb.profileId, rb.runId);
       this.kernel.audit.record({
         orgId: rb.orgId, actor: SYSTEM, action: 'browser.lease_released', entityKind: 'browser_profile', entityId: rb.profileId, runId,
+        ...(forced ? { data: { forced: true } } : {}),
       });
     }
+  }
+
+  /** Cookies only, merged over the page storage of the last full jar (which a stuck page could not give us). */
+  private async flushCookiesOnly(rb: RunBrowser): Promise<void> {
+    const cookies = await rb.context.cookies();
+    const key = await this.profiles.cookieKey(this.profileOf(rb), true);
+    if (!key) throw new ConductorError('internal', 'could not obtain cookie vault key');
+    const file = join(rb.profileDir, COOKIE_JAR_FILE);
+    let origins: StorageState['origins'] = [];
+    if (existsSync(file)) {
+      try {
+        origins = (JSON.parse(decryptJar(readFileSync(file), key)) as StorageState).origins ?? [];
+      } catch {
+        /* unreadable old jar: cookies alone still keep the logins */
+      }
+    }
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, encryptJar(JSON.stringify({ cookies, origins }), key), { mode: 0o600 });
+    renameSync(tmp, file);
+  }
+
+  /**
+   * A tool call on this tab did not finish in time: the page is most likely stuck in a
+   * script. Give the run a fresh tab on the same URL and close the stuck one, so the
+   * next call works instead of hanging the same way. Returns the URL it reopened.
+   */
+  async recoverTab(rb: RunBrowser, stuck: Page): Promise<string> {
+    const step = this.closeStepMs;
+    const url = stuck.isClosed() ? 'about:blank' : stuck.url();
+    const fresh = await withTimeout(rb.context.newPage(), step, 'opening a fresh tab');
+    rb.ownedPages.add(fresh);
+    rb.page = fresh;
+    rb.ownedPages.delete(stuck);
+    await withTimeout(stuck.close({ runBeforeUnload: false }), step, 'closing the stuck tab').catch(() => {});
+    if (/^https?:/i.test(url)) {
+      await fresh.goto(url, { waitUntil: 'domcontentloaded', timeout: this.opts.navigationTimeoutMs ?? 30_000 }).catch(() => {});
+      await this.enforceAllowlist(rb, fresh).catch(() => null);
+    }
+    return fresh.url();
   }
 
   async closeAll(): Promise<void> {

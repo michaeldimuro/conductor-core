@@ -320,17 +320,43 @@ export class ProfileStore {
     writeFileSync(join(this.dir(profile), ENGINE_FILE), JSON.stringify(next, null, 2), { mode: 0o600 });
   }
 
-  /** Atomic conditional UPDATE: succeeds only when the profile is free or already leased to this run. */
-  acquireLease(orgId: string, profileId: string, runId: string): void {
+  /**
+   * Atomic conditional UPDATE: succeeds when the profile is free or already leased to this run.
+   * With `isRunAlive`, a lease still held by a run that has ended (its browser never closed) is
+   * taken over instead of refused; the previous holder's run id is returned so the caller can
+   * clear what that run left behind. Returns null when no takeover happened.
+   */
+  acquireLease(orgId: string, profileId: string, runId: string, isRunAlive?: (runId: string) => boolean): string | null {
+    const now = this.kernel.clock.now();
     const res = this.kernel.db.update(browserProfiles)
-      .set({ leasedRunId: runId, leasedAt: this.kernel.clock.now() })
+      .set({ leasedRunId: runId, leasedAt: now })
       .where(and(
         eq(browserProfiles.orgId, orgId), eq(browserProfiles.id, profileId),
         or(isNull(browserProfiles.leasedRunId), eq(browserProfiles.leasedRunId, runId)),
       )).run();
-    if (res.changes === 1) return;
-    const holder = this.get(orgId, profileId).leasedRunId;
-    throw conflict(`browser profile in use by run ${holder ?? 'unknown'}; try again after that run finishes`, { profileId, leasedRunId: holder });
+    if (res.changes === 1) return null;
+    const profile = this.get(orgId, profileId);
+    const holder = profile.leasedRunId;
+    if (holder && isRunAlive && !isRunAlive(holder)) {
+      const took = this.kernel.db.update(browserProfiles)
+        .set({ leasedRunId: runId, leasedAt: now })
+        .where(and(eq(browserProfiles.orgId, orgId), eq(browserProfiles.id, profileId), eq(browserProfiles.leasedRunId, holder))).run();
+      if (took.changes === 1) {
+        this.kernel.audit.record({
+          orgId, actor: SYSTEM, action: 'browser.lease_taken_over', entityKind: 'browser_profile', entityId: profileId, runId,
+          data: { deadRunId: holder },
+        });
+        return holder;
+      }
+      return this.acquireLease(orgId, profileId, runId, isRunAlive); // the lease moved under us: look again
+    }
+    if (!holder) return this.acquireLease(orgId, profileId, runId, isRunAlive); // released between the two reads
+    throw conflict(
+      `browser profile in use by run ${holder}, which is still running. A browser profile serves one run at a time, `
+      + `and the lease is freed automatically when that run ends. Do not retry in a loop: do the parts of the work that `
+      + `need no browser now, or block this issue waiting on "date" a few minutes out and continue then.`,
+      { profileId, leasedRunId: holder },
+    );
   }
 
   releaseLease(orgId: string, profileId: string, runId: string): void {
@@ -338,10 +364,10 @@ export class ProfileStore {
       .where(and(eq(browserProfiles.orgId, orgId), eq(browserProfiles.id, profileId), eq(browserProfiles.leasedRunId, runId))).run();
   }
 
-  /** Crash recovery across all orgs: clear leases whose run is no longer alive. Returns the dead run ids. */
-  recoverLeases(liveRunIds: readonly string[]): string[] {
+  /** Recovery across all orgs: clear leases whose run is no longer alive. Returns the profiles it freed and their dead runs. */
+  recoverLeases(liveRunIds: readonly string[]): Array<{ runId: string; profile: BrowserProfile }> {
     const live = new Set(liveRunIds);
-    const dead: string[] = [];
+    const dead: Array<{ runId: string; profile: BrowserProfile }> = [];
     const leased = this.kernel.db.select().from(browserProfiles).where(isNotNull(browserProfiles.leasedRunId)).all();
     for (const p of leased) {
       const runId = p.leasedRunId;
@@ -350,7 +376,7 @@ export class ProfileStore {
       this.kernel.audit.record({
         orgId: p.orgId, actor: SYSTEM, action: 'browser.lease_recovered', entityKind: 'browser_profile', entityId: p.id, data: { deadRunId: runId },
       });
-      dead.push(runId);
+      dead.push({ runId, profile: p });
     }
     return dead;
   }

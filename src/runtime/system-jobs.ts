@@ -54,7 +54,12 @@ export interface SystemJobs {
   dispose(): void;
 }
 
-export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Scheduler): SystemJobs {
+/**
+ * `liveRunIds` lists the runs in flight right now. With it, the governance sweep also frees
+ * browser leases held by runs that ended without releasing them (and stops their browsers),
+ * so a wedged teardown blocks an agent for at most one sweep instead of until a restart.
+ */
+export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Scheduler, liveRunIds?: () => string[]): SystemJobs {
   const unsubs: Array<() => void> = [];
   const maintenance = d.governance as typeof d.governance & GovernanceMaintenance;
   const again = (kind: JobKind) => {
@@ -101,6 +106,13 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
       k.log.warn({ err }, 'approval expiry failed');
     }
     resumeBudgetPaused();
+    if (d.browser && liveRunIds) {
+      try {
+        d.browser.recoverLeases(liveRunIds());
+      } catch (err) {
+        k.log.warn({ err }, 'browser lease recovery failed');
+      }
+    }
     try {
       // Work idle past its priority's window: its agent is nudged, then it moves up the reporting line.
       sweepStaleWork(k, d, (orgId, agentId, wake) => scheduler.wake(orgId, agentId, wake));

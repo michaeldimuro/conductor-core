@@ -51,7 +51,7 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   let minuteTimer: NodeJS.Timeout | null = null;
   const unsubs: Array<() => void> = [];
 
-  const systemJobs = registerSystemJobs(k, d, scheduler);
+  const systemJobs = registerSystemJobs(k, d, scheduler, () => [...executor.active.keys()]);
   /** A chat turn this long was a procedure, not a question. */
   const CHAT_REFLECT_MIN_STEPS = 5;
 

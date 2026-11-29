@@ -42,7 +42,7 @@ interface Rig {
 }
 
 /** Real kernel, governance, org and work; a minimal scheduler over the real job table. */
-function rig(opts: { systemJobs?: boolean; memory?: MemoryService; skills?: SkillService } = {}): Rig {
+function rig(opts: { systemJobs?: boolean; memory?: MemoryService; skills?: SkillService; browser?: RuntimeDeps['browser']; liveRunIds?: () => string[] } = {}): Rig {
   const k = createTestKernel();
   const governance = createGovernance(k);
   const org = createOrgService(k, { approvals: governance.approvals });
@@ -70,8 +70,9 @@ function rig(opts: { systemJobs?: boolean; memory?: MemoryService; skills?: Skil
   const deps = {
     org, work, governance, memory: (opts.memory ?? memory) as MemoryService, skills: (opts.skills ?? skills) as SkillService,
     options: { systemJobs: opts.systemJobs },
+    ...(opts.browser ? { browser: opts.browser } : {}),
   } as unknown as RuntimeDeps;
-  const sys = registerSystemJobs(k, deps, scheduler);
+  const sys = registerSystemJobs(k, deps, scheduler, opts.liveRunIds);
 
   const acme = org.createOrg({ name: 'Acme', defaultProvider: { adapter: 'fake', model: 'fake-1' }, budgetMonthlyUsd: 100 }, OWNER);
   const dept = org.createDept(acme.id, { name: 'Engineering' }, OWNER);
@@ -103,6 +104,13 @@ describe('scheduled system jobs', () => {
     r.sys.dispose();
     r.governance.dispose();
     r.k.dispose();
+  });
+
+  it('the governance sweep frees browser leases of runs that are no longer in flight', async () => {
+    const browser = { endRun: vi.fn(async () => {}), recoverLeases: vi.fn() };
+    r = rig({ browser, liveRunIds: () => ['run_live'] });
+    await r.fire('sys:governance_sweep');
+    expect(browser.recoverLeases).toHaveBeenCalledWith(['run_live']);
   });
 
   it('registers every recurring job at its next cron time (and none when system jobs are off)', () => {

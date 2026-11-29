@@ -22,6 +22,8 @@ export interface ToolEnv {
   org: OrgLookup;
   /** How the 1Password CLI is invoked for `op://` secret references. */
   onePassword?: OnePasswordOptions;
+  /** Ceiling on one tool call (default TOOL_TIMEOUT_MS; evaluate is capped at EVALUATE_TIMEOUT_MS). */
+  toolTimeoutMs?: number;
 }
 
 /** Everything one tool invocation works with. */

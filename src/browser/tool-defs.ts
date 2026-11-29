@@ -62,6 +62,7 @@ export const schemas = {
     field: z.string().min(1).max(2000).describe('The input to fill: an element ref from `snapshot` or a CSS selector.'),
     secret_ref: z.string().min(1).max(500).describe('Secret reference: org/<org>/… from the secret store, or a 1Password reference op://<vault>/<item>/<field> when the owner allowed that vault. The value is never shown to you.'),
   }),
+  restart: z.strictObject({}),
   request_human: z.strictObject({
     reason: z.string().trim().min(1).max(500).describe('What the human needs to do (log in, MFA code, CAPTCHA, consent…).'),
   }),
@@ -69,6 +70,11 @@ export const schemas = {
 
 export type ToolName = keyof typeof schemas;
 export type ToolArgs<K extends ToolName> = z.infer<(typeof schemas)[K]>;
+
+/** Ceiling on one `evaluate` call; past it the tab is replaced and the call fails. */
+export const EVALUATE_TIMEOUT_MS = 90_000;
+/** Ceiling on any other browser tool call (navigate, click, download…). */
+export const TOOL_TIMEOUT_MS = 180_000;
 
 const TARGET_NOTE = ' Identify the element with `ref` (from snapshot) or `selector`.';
 
@@ -83,7 +89,8 @@ const META: Record<ToolName, { risk: ToolRisk; description: string }> = {
   download: { risk: 'external_read', description: 'Download a file into the run workspace, by URL or by clicking the element that triggers the download. Also kept as a run artifact you can attach to your result comment.' },
   upload: { risk: 'external_write', description: `Attach workspace files to a file input.${TARGET_NOTE}` },
   tabs: { risk: 'external_read', description: 'List, open, switch or close browser tabs.' },
-  evaluate: { risk: 'high', description: 'Run JavaScript in the page. Policy-gated: autonomy level 2+, and always needs approval on sensitive domains.' },
+  evaluate: { risk: 'high', description: `Run JavaScript in the page. Policy-gated: autonomy level 2+, and always needs approval on sensitive domains. A script must finish within ${EVALUATE_TIMEOUT_MS / 1000}s or it is stopped and its tab replaced: keep each call to one small batch, and give every fetch its own timeout (\`signal: AbortSignal.timeout(15000)\`).` },
+  restart: { risk: 'external_read', description: 'Close and relaunch your browser on the same profile (logins are kept). Use it when browser tools keep timing out, a page stops responding, or the browser is in a state you cannot get out of. Then navigate again.' },
   fill_secret: { risk: 'external_write', description: 'Fill a credential into a field by secret reference. You never see the value; only the reference is recorded.' },
   request_human: { risk: 'write', description: 'Ask the owner to take over this browser tab (login, MFA, CAPTCHA, consent). Pauses the run until they hand control back; then continue from the same page.' },
 };
