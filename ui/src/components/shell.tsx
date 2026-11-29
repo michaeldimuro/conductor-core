@@ -16,6 +16,8 @@ import { k } from '../lib/org.js';
 import { useNeeds } from '../lib/work.js';
 import { monthStart } from '../lib/format.js';
 import { useTrackers } from '../lib/trackers.js';
+import { useApps } from './app-frame.js';
+import { AppGlyph } from '../pages/Apps.js';
 
 
 export function useStatus() {
@@ -195,10 +197,11 @@ function SetupNudge({ org, base }: { org: Organization; base: string }) {
 
 const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
-/** The org's own pages: one entry per tracker its agents built (deals, pickups, prospects…). */
+/** The org's own pages: one entry per tracker and per workspace app its agents built. */
 function WorkspaceNav({ orgId, base }: { orgId: string; base: string }) {
   const q = useTrackers(orgId);
   const list = q.data ?? [];
+  const pages = (useApps(orgId).data ?? []).filter((a) => a.mounts.page);
   return (
     <div className="rail-group">
       <h2 className="rail-title">Workspace</h2>
@@ -207,6 +210,10 @@ function WorkspaceNav({ orgId, base }: { orgId: string; base: string }) {
           <li key={t.id}><NavLink to={`${base}/trackers/${t.slug}`}><Icon name="grid" className="nav-icon" /><span className="grow truncate">{t.name}</span>{s.open > 0 ? <span className="rail-count">{s.open}</span> : null}</NavLink></li>
         ))}
         <li><NavLink to={`${base}/trackers`} end><Icon name="list" className="nav-icon" /><span className="grow">{list.length ? 'All trackers' : 'Trackers'}</span></NavLink></li>
+        {pages.map((a) => (
+          <li key={a.slug}><NavLink to={`${base}/apps/${a.slug}`}><AppGlyph app={a} /><span className="grow truncate">{a.name}</span></NavLink></li>
+        ))}
+        <li><NavLink to={`${base}/apps`} end><Icon name="apps" className="nav-icon" /><span className="grow">{pages.length ? 'All apps' : 'Apps'}</span></NavLink></li>
       </ul>
     </div>
   );

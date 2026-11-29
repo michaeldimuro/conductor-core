@@ -8,12 +8,13 @@ import { orgHandlers } from './org-handlers.js';
 import { fileHandlers } from './file-handlers.js';
 import { scheduleHandlers } from './schedule-handlers.js';
 import { trackerHandlers } from './tracker-handlers.js';
+import { appHandlers } from './app-handlers.js';
 import { evolveHandlers } from './evolve-handlers.js';
 import { unwrapRawResult, type Handlers, type TasksToolDeps, type ToolEnv } from './support.js';
 
 export type { TasksToolDeps } from './support.js';
 
-const HANDLERS: Handlers<ToolName> = { ...issueHandlers, ...orgHandlers, ...fileHandlers, ...scheduleHandlers, ...trackerHandlers, ...evolveHandlers };
+const HANDLERS: Handlers<ToolName> = { ...issueHandlers, ...orgHandlers, ...fileHandlers, ...scheduleHandlers, ...trackerHandlers, ...appHandlers, ...evolveHandlers };
 
 const fail = (message: string): ToolResult => textResult(message, { isError: true });
 

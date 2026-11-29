@@ -526,6 +526,22 @@ export interface TrackerDetail {
   summary: import('../work/trackers.js').TrackerSummary;
 }
 export type TrackerListItem = TrackerDetail;
+export type { AppManifest, AppChange, AppFile, AppFileContent, WriteFilesResult } from '../work/apps.js';
+export type { AppDefinition as CreateAppRequest, AppPatch as UpdateAppRequest, FileWrite as AppFileWrite } from '../work/app-schemas.js';
+/** `GET /orgs/:orgId/apps/:app`: the app, its files and recent changes (newest first). */
+export interface AppDetail {
+  app: import('../work/apps.js').AppManifest;
+  files: import('../work/apps.js').AppFile[];
+  history: import('../work/apps.js').AppChange[];
+}
+/** `POST /orgs/:orgId/apps/:app/frame`: where the frame loads the app (a short-lived capability URL). */
+export interface AppFrameResponse {
+  url: string;
+  /** Prefix of every file of the app in this frame. */
+  base: string;
+  expiresAt: number;
+  version: number;
+}
 /** `GET /orgs/:orgId/tracker-records/:recordId`: the record and its timeline, newest first. */
 export interface TrackerRecordDetail {
   record: import('../contracts/rows.js').TrackerRecord;

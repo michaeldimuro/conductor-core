@@ -5,6 +5,7 @@ import type { RunTrigger } from '../db/schema/index.js';
 import type { Supervisor } from './supervisor.js';
 import type { RoutineService } from '../work/routines.js';
 import type { TrackerService } from '../work/trackers.js';
+import type { WorkspaceAppService } from '../work/apps.js';
 
 export interface RuntimeDeps {
   org: OrgService;
@@ -20,6 +21,8 @@ export interface RuntimeDeps {
   routines?: RoutineService;
   /** Org-defined trackers; listed in every agent's system prompt so work lands on the dashboard. */
   trackers?: TrackerService;
+  /** Workspace apps; listed in every agent's system prompt so agents build on and improve them. */
+  apps?: WorkspaceAppService;
   /** Base URL the daemon's API is reachable at from local child processes, e.g. http://127.0.0.1:7420 */
   baseUrl: () => string;
   /** Override the run supervisor (tests use the in-process one). */

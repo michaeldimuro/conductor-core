@@ -10,6 +10,7 @@ import './styles/workflows.css';
 import './styles/catalog.css';
 import './styles/voice.css';
 import './styles/trackers.css';
+import './styles/apps.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.js';

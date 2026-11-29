@@ -10,6 +10,7 @@ import { errorMessage } from '../shared/errors.js';
 import { RESUMED_FROM, RunJournal } from './journal.js';
 import { buildSystemPrompt, buildTaskPrompt, type TaskPromptInput } from './prompt.js';
 import { trackerIndex } from '../work/trackers.js';
+import { appIndex } from '../work/apps.js';
 import { effectiveBinding, resolveChain, NATIVE_SKILL_ADAPTERS } from './binding.js';
 import { settleIssue } from './settle.js';
 import { approvalBrief, unparkForApproval } from './approval-wake.js';
@@ -299,6 +300,7 @@ export class RunExecutor {
           budgetRemainingUsd: budget.remainingUsd,
           nativeSkills: NATIVE_SKILL_ADAPTERS.has(primary.adapterId),
           trackers: trackerIndex(this.k, this.d.trackers, org.id),
+          apps: appIndex(this.k, this.d.apps, org.id),
         }),
         prompt: buildTaskPrompt(task),
         model: primary.model, config: primary.config, secrets: primary.secrets,

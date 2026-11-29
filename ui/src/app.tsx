@@ -33,6 +33,8 @@ import { Skills } from './pages/Skills.js';
 import { Takeover } from './pages/Takeover.js';
 import { TrackerPage } from './pages/TrackerPage.js';
 import { Trackers } from './pages/Trackers.js';
+import { Apps } from './pages/Apps.js';
+import { AppPage } from './pages/AppPage.js';
 
 function NotFound({ what }: { what: string }) {
   return (
@@ -75,6 +77,8 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
         <Route path="goals" element={<Goals />} />
         <Route path="trackers" element={<Trackers />} />
         <Route path="trackers/:tracker" element={<TrackerPage />} />
+        <Route path="apps" element={<Apps />} />
+        <Route path="apps/:app" element={<AppPage />} />
         <Route path="artifacts" element={<Artifacts />} />
         <Route path="chart" element={<OrgChart />} />
         <Route path="meetings" element={<Meetings />} />

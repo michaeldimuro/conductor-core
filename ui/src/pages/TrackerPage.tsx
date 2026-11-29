@@ -11,7 +11,8 @@ import { k, useDirectory, useOrg, type Directory } from '../lib/org.js';
 import { invalidate, useAction, useQuery } from '../lib/query.js';
 import { toast } from '../lib/toast.js';
 import { errorText } from '../lib/api.js';
-import { NUMERIC_TYPES, fieldText, listFields, recordSearchText, rollupText, stageTone, visibleFields } from '../lib/trackers.js';
+import { NUMERIC_TYPES, fieldText, listFields, recordImages, recordSearchText, rollupText, stageTone, visibleFields } from '../lib/trackers.js';
+import { Picture } from '../components/picture.js';
 
 type View = 'pipeline' | 'table';
 
@@ -43,8 +44,15 @@ function RecordCard({ t, r, dir, onOpen }: { t: Tracker; r: TrackerRecord; dir: 
     e.dataTransfer.effectAllowed = 'move';
   };
   const lines = listFields(t).map((f) => [f, fieldText(f, r.values[f.key], (id) => dir.agentName(id))] as const).filter(([, v]) => v);
+  const pics = recordImages(t, r);
   return (
     <li className="card trk-card" draggable onDragStart={onDragStart}>
+      {pics.length ? (
+        <button type="button" className="trk-card-cover" onClick={onOpen} aria-label={`Open ${r.title}`}>
+          <Picture src={pics[0]!} alt="" />
+          {pics.length > 1 ? <span className="trk-card-count">{pics.length}</span> : null}
+        </button>
+      ) : null}
       <button type="button" className="card-title trk-card-title" onClick={onOpen}>{r.title}</button>
       {lines.length ? <dl className="trk-card-values">{lines.map(([f, v]) => <div key={f.key}><dt>{f.label}</dt><dd>{v}</dd></div>)}</dl> : null}
       <div className="row row-tight">
@@ -98,6 +106,7 @@ function Pipeline({ t, s, records, dir, onOpen }: { t: Tracker; s: TrackerSummar
 
 function Table({ t, records, dir, onOpen }: { t: Tracker; records: TrackerRecord[]; dir: Directory; onOpen: (id: string) => void }) {
   const cols = listFields(t);
+  const withPics = useMemo(() => records.some((r) => recordImages(t, r).length > 0), [records, t]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'updatedAt', dir: -1 });
   const sorted = useMemo(() => {
     const val = (r: TrackerRecord): string | number => (sort.key === 'updatedAt' ? r.updatedAt : sort.key === 'title' ? r.title.toLowerCase() : sort.key === 'stage' ? t.stages.findIndex((x) => x.key === r.stage) : ((r.values[sort.key] as string | number | undefined) ?? ''));
@@ -111,10 +120,11 @@ function Table({ t, records, dir, onOpen }: { t: Tracker; records: TrackerRecord
   return (
     <div className="panel panel-flush trk-table-wrap">
       <table className="table">
-        <thead><tr>{th('title', t.itemLabel[0]!.toUpperCase() + t.itemLabel.slice(1))}{th('stage', 'Stage')}{cols.map((f) => th(f.key, f.label, NUMERIC_TYPES.has(f.type)))}{th('updatedAt', 'Updated')}</tr></thead>
+        <thead><tr>{withPics ? <th aria-label="Photo" /> : null}{th('title', t.itemLabel[0]!.toUpperCase() + t.itemLabel.slice(1))}{th('stage', 'Stage')}{cols.map((f) => th(f.key, f.label, NUMERIC_TYPES.has(f.type)))}{th('updatedAt', 'Updated')}</tr></thead>
         <tbody>
           {sorted.map((r) => (
             <tr key={r.id} className="trk-row" onClick={() => onOpen(r.id)}>
+              {withPics ? <td className="trk-thumb-cell">{(() => { const p = recordImages(t, r)[0]; return p ? <Picture src={p} alt="" className="trk-thumb" /> : null; })()}</td> : null}
               <td><button type="button" className="trk-link" onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}>{r.title}</button></td>
               <td data-label="Stage"><Chip tone={stageTone(t, r.stage)}>{t.stages.find((x) => x.key === r.stage)?.label ?? r.stage}</Chip></td>
               {cols.map((f) => <td key={f.key} data-label={f.label} className={NUMERIC_TYPES.has(f.type) ? 'num' : undefined}>{fieldText(f, r.values[f.key], (id) => dir.agentName(id))}</td>)}

@@ -15,7 +15,7 @@ export interface Spec<S extends z.ZodType> { description: string; risk: ToolRisk
 const spec = <S extends z.ZodType>(s: Spec<S>): Spec<S> => s;
 
 const trackerRef = z.string().trim().min(1).max(200).describe('Tracker slug (e.g. "deals") or id.');
-const value = z.union([z.string().max(20_000), z.number(), z.boolean(), z.null()]);
+const value = z.union([z.string().max(20_000), z.number(), z.boolean(), z.null(), z.array(z.string().max(20_000))]);
 
 export const TRACKER_SPECS = {
   list_trackers: spec({
@@ -29,7 +29,7 @@ export const TRACKER_SPECS = {
     description:
       'Create or reshape a tracker: a page of the owner\'s dashboard for one kind of repeated item your work produces (deals, offers, pickups, prospects, outreach, listings, vendors). ' +
       'Define one as soon as you find yourself tracking several of the same thing — never keep such a list in a spreadsheet artifact or in comments, where the owner cannot see its state. ' +
-      'Give it the fields the owner needs to judge each item at a glance (money for prices and profit, select for categories, url for links, date for pickups) and the stages an item moves through (mark final ones `closed`). ' +
+      'Give it the fields the owner needs to judge each item at a glance (money for prices and profit, select for categories, url for links, date for pickups, `image` for the main photo shown on the card, `images` for a photo gallery on the record) and the stages an item moves through (mark final ones `closed`). ' +
       'Calling it again with the same `slug` evolves the tracker: listed fields are added or changed by key, others kept; `hideFields` retires fields without losing data; `stages` replaces the ordered stage list.',
     risk: 'write',
     minAutonomy: AUTONOMY.SUPERVISED,
@@ -57,7 +57,7 @@ export const TRACKER_SPECS = {
       externalRef: z.string().trim().min(1).max(1000).optional(),
       title: z.string().trim().min(1).max(300).optional().describe('Required when creating.'),
       stage: z.string().trim().min(1).max(60).optional().describe('Stage key. Default for a new record: the first open stage.'),
-      values: z.record(z.string(), value).optional().describe('Field key → value. Dates as ISO text; money and numbers as numbers.'),
+      values: z.record(z.string(), value).optional().describe('Field key → value. Dates as ISO text; money and numbers as numbers; `image` a picture URL; `images` an array of picture URLs.'),
       issue: z.union([z.string().min(1).max(200), z.number().int().positive()]).nullable().optional().describe('Link the issue this item is being worked under.'),
       owner: z.string().min(1).max(200).nullable().optional().describe('Agent id or slug responsible for it. Default for a new record: you.'),
       nextAt: z.iso.datetime({ offset: true }).nullable().optional().describe('ISO time it next needs attention.'),

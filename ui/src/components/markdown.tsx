@@ -1,12 +1,13 @@
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
+import { Picture } from './picture.js';
 
 /**
  * A small Markdown renderer for agent and human prose: headings, lists, quotes,
- * code, emphasis and links. It only ever builds React elements, so nothing an
+ * code, emphasis, links and pictures (`![alt](https://…)`). It only ever builds React elements, so nothing an
  * agent writes can become markup or script.
  */
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>)\]]+)|(\*[^*\s][^*\n]*\*)|(@[a-z0-9][a-z0-9-]*)|(\bapr_[0-9A-HJKMNP-TV-Z]{26}\b)/gi;
+const INLINE = /(!\[[^\]\n]*\]\(\s*(?:https?:\/\/|data:image\/)[^)\s]+[^)]*\))|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>)\]]+)|(\*[^*\s][^*\n]*\*)|(@[a-z0-9][a-z0-9-]*)|(\bapr_[0-9A-HJKMNP-TV-Z]{26}\b)/gi;
 /** A code span that is nothing but an approval id. */
 const APPROVAL_CODE = /^apr_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -34,20 +35,25 @@ function inline(text: string, key: string, refs: MarkdownRefRenderers | null): R
     if (at > last) out.push(text.slice(last, at));
     const id = `${key}-${n++}`;
     if (m[1]) {
+      const split = tok.indexOf('](');
+      const alt = tok.slice(2, split);
+      const src = tok.slice(split + 2, -1).trim().split(/\s+/)[0] ?? '';
+      out.push(<a key={id} className="md-img" href={safeHref(src) ?? undefined} target="_blank" rel="noreferrer noopener"><Picture src={src} alt={alt} /></a>);
+    } else if (m[2]) {
       const code = tok.slice(1, -1);
       out.push(refs?.approval && APPROVAL_CODE.test(code) ? refs.approval(code, id) : <code key={id}>{code}</code>);
-    } else if (m[2]) out.push(<strong key={id}>{inline(tok.slice(2, -2), id, refs)}</strong>);
-    else if (m[3]) {
+    } else if (m[3]) out.push(<strong key={id}>{inline(tok.slice(2, -2), id, refs)}</strong>);
+    else if (m[4]) {
       const split = tok.lastIndexOf('](');
       const label = tok.slice(1, split);
       const href = safeHref(tok.slice(split + 2, -1));
       out.push(href ? <a key={id} href={href} target="_blank" rel="noreferrer noopener">{label}</a> : label);
-    } else if (m[4]) {
+    } else if (m[5]) {
       const url = tok.replace(/[.,;:!?]+$/, '');
       out.push(<a key={id} href={url} target="_blank" rel="noreferrer noopener">{url}</a>, tok.slice(url.length));
-    } else if (m[5]) out.push(<em key={id}>{inline(tok.slice(1, -1), id, refs)}</em>);
-    else if (m[6] && (at === 0 || /[\s(]/.test(text[at - 1] ?? ''))) out.push(<span key={id} className="mention">{tok}</span>);
-    else if (m[7] && refs?.approval && APPROVAL_CODE.test(tok)) out.push(refs.approval(tok, id));
+    } else if (m[6]) out.push(<em key={id}>{inline(tok.slice(1, -1), id, refs)}</em>);
+    else if (m[7] && (at === 0 || /[\s(]/.test(text[at - 1] ?? ''))) out.push(<span key={id} className="mention">{tok}</span>);
+    else if (m[8] && refs?.approval && APPROVAL_CODE.test(tok)) out.push(refs.approval(tok, id));
     else out.push(tok);
     last = at + tok.length;
   }

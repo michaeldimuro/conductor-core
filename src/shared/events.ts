@@ -25,6 +25,10 @@ export interface DomainEvents {
   'tracker.changed': { orgId: string; trackerId: string; change: 'created' | 'updated' | 'archived' };
   /** A tracker record was created, changed, deleted or got a timeline entry. */
   'tracker.record': { orgId: string; trackerId: string; recordId: string; change: 'created' | 'updated' | 'deleted' | 'event' };
+  /** A workspace app (an agent-built micro app in the dashboard) was created, changed, archived or deleted. */
+  'app.changed': { orgId: string; app: string; change: 'created' | 'updated' | 'files' | 'archived' | 'deleted'; version: number };
+  /** A key of a workspace app's data store was written or removed. */
+  'app.data': { orgId: string; app: string; key: string; change: 'set' | 'deleted' };
   'issue.created': { orgId: string; issueId: string; assigneeAgentId: string | null };
   'issue.assigned': { orgId: string; issueId: string; agentId: string };
   'issue.updated': { orgId: string; issueId: string; status: string };

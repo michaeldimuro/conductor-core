@@ -13,6 +13,7 @@ import { resolveInside } from '../../shared/paths.js';
 import type { ToolArgs, ToolName } from './defs.js';
 import type { RoutineService } from '../routines.js';
 import type { TrackerService } from '../trackers.js';
+import type { WorkspaceAppService } from '../apps.js';
 import type { MemoryService } from '../../contracts/services.js';
 import { paceLine } from '../goal-progress.js';
 
@@ -24,6 +25,8 @@ export interface TasksToolDeps {
   routines?: RoutineService;
   /** Org-defined trackers (list_trackers / define_tracker / upsert_record / log_record_event / find_records). */
   trackers?: TrackerService;
+  /** Workspace apps (list_apps / define_app / write_app_files / read_app_file / app_data). */
+  apps?: WorkspaceAppService;
   /** The learning edge: constraints a reviewer derives from accepted work become dept/org lessons. */
   memory?: Pick<MemoryService, 'write'>;
 }

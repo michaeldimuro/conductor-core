@@ -14,6 +14,7 @@ import { lastSeen, markSeen, useLiveRuns, useNeeds, useRecentlyDone } from '../l
 import { initials } from './setup/TeamStep.js';
 import { useTrackers } from '../lib/trackers.js';
 import { TrackerCard } from './Trackers.js';
+import { AppFrame, useApps } from '../components/app-frame.js';
 import { LiveBrowsers } from '../components/live-browsers.js';
 
 const countGoals = (tree: GoalNode[]): number => tree.reduce((n, g) => n + 1 + countGoals(g.children), 0);
@@ -54,6 +55,21 @@ function WorkspaceSection({ orgId, base }: { orgId: string; base: string }) {
     <Section id="t-workspace" title="Workspace" action={<Link to={`${base}/trackers`}>All trackers</Link>}>
       <ul className="trk-tiles trk-tiles-compact">{q.data.slice(0, 4).map((item) => <TrackerCard key={item.tracker.id} item={item} base={base} />)}</ul>
     </Section>
+  );
+}
+
+/** Today widgets: workspace apps their agents mounted on this page. */
+function AppWidgets({ orgId, base }: { orgId: string; base: string }) {
+  const q = useApps(orgId);
+  const widgets = (q.data ?? []).filter((a) => a.mounts.overview);
+  return (
+    <>
+      {widgets.map((a) => (
+        <Section key={a.slug} id={`t-app-${a.slug}`} title={a.name} action={a.mounts.page ? <Link to={`${base}/apps/${a.slug}`}>Open</Link> : null}>
+          <AppFrame app={a} mount={{ kind: 'overview' }} />
+        </Section>
+      ))}
+    </>
   );
 }
 
@@ -145,6 +161,7 @@ export function Overview() {
           </Section>
 
           <WorkspaceSection orgId={org.id} base={base} />
+          <AppWidgets orgId={org.id} base={base} />
           <LiveBrowserSection orgId={org.id} />
 
           <Section id="t-done" title="Recently done" count={fresh || undefined} action={<Link to={`${base}/activity`}>Activity log</Link>}>

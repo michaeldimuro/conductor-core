@@ -17,6 +17,7 @@ export { createTasksToolProvider } from './tools/index.js';
 export { createRoutineService, nextCronRun, type RoutineService, type RoutineInput, type RoutinePatch } from './routines.js';
 export { goalPace, paceLine, refreshTrackerGoals, type GoalPace, type PaceStatus } from './goal-progress.js';
 export { createTrackerService, type TrackerService, type TrackerSummary } from './trackers.js';
+export { createWorkspaceAppService, appIndex, type WorkspaceAppService, type AppManifest } from './apps.js';
 export type { TasksToolDeps } from './tools/index.js';
 
 export interface WorkDeps {

@@ -13,6 +13,7 @@ import { onboardingRoutes } from './routes/onboarding.js';
 import { workRoutes } from './routes/work.js';
 import { routineRoutes } from './routes/routines.js';
 import { trackerRoutes } from './routes/trackers.js';
+import { appRoutes } from './routes/apps.js';
 import { runRoutes } from './routes/runs.js';
 import { capabilityRoutes } from './routes/capabilities.js';
 import { providerRoutes } from './routes/providers.js';
@@ -108,6 +109,7 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
     workRoutes(api, s);
     routineRoutes(api, s);
     trackerRoutes(api, s);
+    appRoutes(api, s);
     runRoutes(api, s);
     capabilityRoutes(api, s);
     reachRoutes(api, s, opts.gateways);

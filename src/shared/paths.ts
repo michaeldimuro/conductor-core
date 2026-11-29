@@ -90,6 +90,13 @@ export class ConductorPaths {
     if (file === dir) throw invalid(`artifact name is empty: ${name}`);
     return file;
   }
+  /** Workspace apps: the micro apps the org's agents build into the dashboard (`<org>/apps/<slug>/`). */
+  apps(orgSlug: string): string {
+    return join(this.org(orgSlug), 'apps');
+  }
+  appDir(orgSlug: string, appSlug: string): string {
+    return this.safe(join(this.apps(orgSlug), seg(appSlug)));
+  }
   /** Files the owner uploaded from the dashboard that are not attached to a comment yet (pruned after a day). */
   uploads(orgSlug: string): string {
     return join(this.org(orgSlug), 'uploads');

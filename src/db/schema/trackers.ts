@@ -13,7 +13,12 @@ import { organizations } from './org.js';
  * `conductor-tasks` tools; the owner can do the same from the dashboard.
  */
 
-export const TRACKER_FIELD_TYPES = ['text', 'longtext', 'number', 'money', 'percent', 'date', 'url', 'email', 'phone', 'select', 'boolean', 'agent', 'issue'] as const;
+/**
+ * `image` holds one picture URL and `images` an ordered list of them: the
+ * dashboard renders both as pictures (a thumbnail on pipeline cards, a gallery
+ * on the record), never as links. `longtext` renders as Markdown, images included.
+ */
+export const TRACKER_FIELD_TYPES = ['text', 'longtext', 'number', 'money', 'percent', 'date', 'url', 'email', 'phone', 'select', 'boolean', 'agent', 'issue', 'image', 'images'] as const;
 export type TrackerFieldType = (typeof TRACKER_FIELD_TYPES)[number];
 
 export interface TrackerField {

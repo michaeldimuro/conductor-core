@@ -8,7 +8,9 @@ import type { Tracker, TrackerEvent, TrackerField, TrackerRecord } from '../lib/
 import { ago, dateTime } from '../lib/format.js';
 import { k, useDirectory, useOrg, type Directory } from '../lib/org.js';
 import { useAction, useQuery } from '../lib/query.js';
-import { fieldText, fromInput, inputValue, stageLabel, stageTone, visibleFields } from '../lib/trackers.js';
+import { fieldText, fromInput, imageUrls, inputValue, isPictureField, recordImages, stageLabel, stageTone, visibleFields } from '../lib/trackers.js';
+import { Gallery } from './picture.js';
+import { AppFrame, useApps } from './app-frame.js';
 
 const EVENT_META: Record<TrackerEvent['kind'], { icon: IconName; label: string }> = {
   note: { icon: 'description', label: 'Note' },
@@ -73,8 +75,8 @@ function FieldInput({ f, value, onChange }: { f: TrackerField; value: string; on
       </select>
     );
   }
-  if (f.type === 'longtext') return <textarea rows={3} value={value} onChange={(e) => onChange(e.target.value)} />;
-  const type = f.type === 'date' ? 'datetime-local' : f.type === 'url' ? 'url' : f.type === 'email' ? 'email' : ['number', 'money', 'percent'].includes(f.type) ? 'number' : 'text';
+  if (f.type === 'longtext' || f.type === 'images') return <textarea rows={3} value={value} placeholder={f.type === 'images' ? 'One picture URL per line' : undefined} onChange={(e) => onChange(e.target.value)} />;
+  const type = f.type === 'date' ? 'datetime-local' : f.type === 'url' || f.type === 'image' ? 'url' : f.type === 'email' ? 'email' : ['number', 'money', 'percent'].includes(f.type) ? 'number' : 'text';
   return <input type={type} step="any" value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
@@ -84,7 +86,7 @@ function EditValues({ t, r, onDone }: { t: Tracker; r: TrackerRecord; onDone: ()
   const [title, setTitle] = useState(r.title);
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, inputValue(f, r.values[f.key])])));
   const save = useAction(() => {
-    const values: Record<string, string | number | boolean | null> = {};
+    const values: Record<string, string | number | boolean | string[] | null> = {};
     for (const f of fields) {
       const next = fromInput(f, vals[f.key] ?? '');
       if (inputValue(f, r.values[f.key]) !== (vals[f.key] ?? '')) values[f.key] = next;
@@ -145,21 +147,24 @@ export function RecordModal({ t, recordId, onClose }: { t: Tracker; recordId: st
               <ConfirmButton icon="remove" small variant="quiet" danger label="Delete" title={`Delete ${r.title}`} confirmLabel="Delete" message="The record and its timeline are removed." onConfirm={() => remove.run().then((res) => { if (res) onClose(); })} />
             </div>
           </div>
+          {!editing ? <Gallery urls={recordImages(t, r)} label={`Photos of ${r.title}`} /> : null}
           {editing ? <EditValues t={t} r={r} onDone={() => setEditing(false)} /> : (
             <dl className="trk-values">
               {visibleFields(t).map((f) => {
+                if (isPictureField(f) && imageUrls(r.values[f.key]).length) return null;
                 const text = fieldText(f, r.values[f.key], (id) => dir.agentName(id));
                 if (!text) return null;
                 return (
-                  <div key={f.key}>
+                  <div key={f.key} className={f.type === 'longtext' ? 'trk-value-wide' : undefined}>
                     <dt>{f.label}</dt>
-                    <dd>{f.type === 'url' ? <a href={text} target="_blank" rel="noreferrer noopener">{text}<Icon name="external" size={12} /></a> : text}</dd>
+                    <dd>{f.type === 'url' ? <a href={text} target="_blank" rel="noreferrer noopener">{text}<Icon name="external" size={12} /></a> : f.type === 'longtext' ? <Markdown text={text} /> : text}</dd>
                   </div>
                 );
               })}
               {r.externalRef && !visibleFields(t).some((f) => r.values[f.key] === r.externalRef) ? <div><dt>Reference</dt><dd className="truncate">{r.externalRef}</dd></div> : null}
             </dl>
           )}
+          <RecordApps t={t} recordId={r.id} />
           <h3 className="trk-subhead">Timeline</h3>
           <AddEntry r={r} />
           <ul className="trk-timeline">{q.data!.events.map((e) => <EventLine key={e.id} e={e} t={t} dir={dir} />)}</ul>
@@ -173,4 +178,21 @@ function IssueChip({ issueId, base }: { issueId: string; base: string }) {
   const { org } = useOrg();
   const q = useQuery(k(org.id, 'issue', issueId), () => api.getIssue(org.id, issueId), { orgId: org.id, events: ['issue.'] });
   return q.data ? <Link className="chip" to={`${base}/issues/${q.data.number}`}><Icon name="issues" size={12} />#{q.data.number}</Link> : null;
+}
+
+/** Workspace apps their agents mounted on this tracker's records: each gets the record as its context. */
+function RecordApps({ t, recordId }: { t: Tracker; recordId: string }) {
+  const { org } = useOrg();
+  const apps = (useApps(org.id).data ?? []).filter((a) => a.mounts.record.includes(t.slug) || a.mounts.record.includes(t.id));
+  if (!apps.length) return null;
+  return (
+    <>
+      {apps.map((a) => (
+        <section key={a.slug} className="trk-app">
+          <h3 className="trk-subhead">{a.name}</h3>
+          <AppFrame app={a} mount={{ kind: 'record', tracker: t.slug, recordId }} />
+        </section>
+      ))}
+    </>
+  );
 }

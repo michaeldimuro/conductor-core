@@ -4,6 +4,7 @@ import { AUTONOMY } from '../../contracts/types.js';
 import type { ToolDef, ToolRisk } from '../../contracts/tools.js';
 import { ISSUE_STATUSES } from '../../db/schema/work.js';
 import { TRACKER_SPECS } from './tracker-defs.js';
+import { APP_SPECS } from './app-defs.js';
 import { EVOLVE_SPECS } from './evolve-defs.js';
 import { checksInput } from '../checks.js';
 
@@ -382,6 +383,7 @@ export const TOOL_SPECS = {
     schema: z.strictObject({ playbook: z.string().min(1).max(200).describe('Playbook id or name.'), issue: optionalIssue }),
   }),
   ...TRACKER_SPECS,
+  ...APP_SPECS,
   ...EVOLVE_SPECS,
 } as const;
 

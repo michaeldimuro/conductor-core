@@ -7,6 +7,7 @@ import type { ModelCatalogService, ProviderAuthService } from '../contracts/prov
 import type { Runtime } from '../runtime/index.js';
 import type { RoutineService } from '../work/routines.js';
 import type { TrackerService } from '../work/trackers.js';
+import type { WorkspaceAppService } from '../work/apps.js';
 import type { MeetingService, VoiceService } from '../voice/index.js';
 
 /**
@@ -22,6 +23,8 @@ export interface Services {
   routines?: RoutineService;
   /** Org-defined trackers (the dashboard's own pages: deals, prospects, pickups…). */
   trackers?: TrackerService;
+  /** Workspace apps: micro apps the org's agents build into the dashboard. */
+  apps?: WorkspaceAppService;
   governance: Governance;
   skills: SkillService;
   memory: MemoryService;

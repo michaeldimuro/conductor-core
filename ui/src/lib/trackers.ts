@@ -14,12 +14,39 @@ export const stageTone = (t: Tracker, stage: string): Tone => STAGE_TONE[t.stage
 export const stageLabel = (t: Tracker, stage: string): string => t.stages.find((s) => s.key === stage)?.label ?? stage;
 
 export const visibleFields = (t: Tracker): TrackerField[] => t.fields.filter((f) => !f.hidden);
-/** Columns of the table and lines on a pipeline card: the fields marked showInList, else the first four. */
+/** Columns of the table and lines on a pipeline card: the fields marked showInList, else the first four. Pictures show as pictures, not lines. */
 export function listFields(t: Tracker): TrackerField[] {
-  const shown = visibleFields(t).filter((f) => f.showInList);
-  return shown.length ? shown : visibleFields(t).filter((f) => f.type !== 'longtext').slice(0, 4);
+  const fields = visibleFields(t).filter((f) => !isPictureField(f));
+  const shown = fields.filter((f) => f.showInList);
+  return shown.length ? shown : fields.filter((f) => f.type !== 'longtext').slice(0, 4);
 }
 export const NUMERIC_TYPES = new Set(['number', 'money', 'percent']);
+export const IMAGE_TYPES = new Set(['image', 'images']);
+
+const IMAGE_URL = /^(https?:\/\/|data:image\/[a-z0-9.+-]+;base64,)/i;
+const PICTURE_NAME = /photo|image|picture|pic|thumb|gallery/i;
+
+/** Picture URLs out of a stored value: an array, URLs split by whitespace or commas, or Markdown images. */
+export function imageUrls(v: unknown): string[] {
+  const parts: string[] = [];
+  const take = (s: string) => {
+    const md = [...s.matchAll(/!\[[^\]]*\]\(\s*([^)\s]+)[^)]*\)/g)].map((m) => m[1]!);
+    parts.push(...(md.length ? md : s.split(/[\s,]+/)));
+  };
+  if (Array.isArray(v)) for (const x of v) take(String(x));
+  else if (typeof v === 'string') take(v);
+  return [...new Set(parts.map((u) => u.trim()).filter((u) => IMAGE_URL.test(u)))];
+}
+
+/** A field whose values are pictures: an image type, or a URL / text field named like one (photo_url, photos). */
+export const isPictureField = (f: TrackerField): boolean => IMAGE_TYPES.has(f.type) || ((f.type === 'url' || f.type === 'longtext' || f.type === 'text') && PICTURE_NAME.test(`${f.key} ${f.label}`));
+
+/** Every picture of a record, in field order (the first is its cover). */
+export function recordImages(t: Tracker, r: TrackerRecord): string[] {
+  const out: string[] = [];
+  for (const f of visibleFields(t)) if (isPictureField(f)) for (const u of imageUrls(r.values[f.key])) if (!out.includes(u)) out.push(u);
+  return out;
+}
 
 const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 const usd0 = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -39,7 +66,9 @@ export function fieldText(f: TrackerField, v: unknown, dirName?: (id: string) =>
     case 'date': return typeof v === 'number' ? (v % 86_400_000 === 0 ? dateOnly(v) : dateTime(v)) : String(v);
     case 'boolean': return v ? 'Yes' : 'No';
     case 'agent': return dirName ? dirName(String(v)) : String(v);
-    default: return String(v);
+    case 'image': return imageUrls(v).length ? 'Photo' : String(v);
+    case 'images': { const n = imageUrls(v).length; return n === 1 ? '1 photo' : `${n} photos`; }
+    default: return Array.isArray(v) ? v.join(', ') : String(v);
   }
 }
 
@@ -50,6 +79,7 @@ export function rollupText(f: TrackerField, n: number): string {
 /** The value a form input shows for a stored value. */
 export function inputValue(f: TrackerField, v: unknown): string {
   if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(String).join('\n');
   if (f.type === 'date' && typeof v === 'number') {
     const d = new Date(v);
     const pad = (x: number) => String(x).padStart(2, '0');
@@ -59,12 +89,13 @@ export function inputValue(f: TrackerField, v: unknown): string {
 }
 
 /** Form text back to an API value (the daemon validates and coerces). */
-export function fromInput(f: TrackerField, s: string): string | number | boolean | null {
+export function fromInput(f: TrackerField, s: string): string | number | boolean | string[] | null {
   if (s.trim() === '') return null;
+  if (f.type === 'images') return imageUrls(s);
   if (NUMERIC_TYPES.has(f.type)) return Number(s);
   if (f.type === 'boolean') return s === 'true';
   if (f.type === 'date') return new Date(s).toISOString();
   return s;
 }
 
-export const recordSearchText = (r: TrackerRecord): string => `${r.title} ${Object.values(r.values).join(' ')} ${r.externalRef ?? ''}`.toLowerCase();
+export const recordSearchText = (r: TrackerRecord): string => `${r.title} ${Object.values(r.values).map((v) => (Array.isArray(v) ? '' : String(v))).join(' ')} ${r.externalRef ?? ''}`.toLowerCase();

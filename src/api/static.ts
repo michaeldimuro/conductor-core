@@ -12,7 +12,8 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // Pictures agents put on tracker records and in Markdown (listing photos, charts) live on other hosts.
+  "img-src 'self' data: blob: https:",
   // Voice: agent speech streams from /api/v1/voice/speech; a tiny data: clip unlocks audio on Safari.
   "media-src 'self' data: blob:",
   "font-src 'self' data:",

@@ -219,6 +219,18 @@ export class ConductorClient {
 
   /* ── Trackers ── */
   private tracker = (org: string, tracker: string) => `/orgs/${e(org)}/trackers/${e(tracker)}`;
+  private app = (org: string, app: string) => `/orgs/${e(org)}/apps/${e(app)}`;
+  listApps = (org: string, opts: { archived?: boolean } = {}) => this.get<t.AppManifest[]>(`/orgs/${e(org)}/apps`, opts.archived ? { archived: 'true' } : undefined);
+  getApp = (org: string, app: string) => this.get<t.AppDetail>(this.app(org, app));
+  createApp = (org: string, input: t.CreateAppRequest) => this.post<{ app: t.AppManifest; created: boolean }>(`/orgs/${e(org)}/apps`, input);
+  updateApp = (org: string, app: string, patch: t.UpdateAppRequest) => this.patch<t.AppManifest>(this.app(org, app), patch);
+  deleteApp = (org: string, app: string) => this.del<t.Ok>(this.app(org, app));
+  writeAppFiles = (org: string, app: string, input: { files?: t.AppFileWrite[]; delete?: string[]; note?: string }) => this.put<t.WriteFilesResult>(`${this.app(org, app)}/files`, input);
+  appSource = (org: string, app: string, path: string) => this.get<t.AppFileContent>(`${this.app(org, app)}/source/${path.split('/').map(e).join('/')}`);
+  appFrame = (org: string, app: string) => this.post<t.AppFrameResponse>(`${this.app(org, app)}/frame`);
+  appData = (org: string, app: string) => this.get<Record<string, unknown>>(`${this.app(org, app)}/data`);
+  setAppData = (org: string, app: string, key: string, value: unknown) => this.put<t.Ok>(`${this.app(org, app)}/data/${e(key)}`, { value });
+  deleteAppData = (org: string, app: string, key: string) => this.del<{ ok: boolean }>(`${this.app(org, app)}/data/${e(key)}`);
   private trackerRecord = (org: string, recordId: string) => `/orgs/${e(org)}/tracker-records/${e(recordId)}`;
   listTrackers = (org: string, opts: { archived?: boolean } = {}) => this.get<t.TrackerListItem[]>(`/orgs/${e(org)}/trackers`, opts.archived ? { archived: 'true' } : undefined);
   getTracker = (org: string, tracker: string) => this.get<t.TrackerDetail>(this.tracker(org, tracker));

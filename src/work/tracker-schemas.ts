@@ -66,7 +66,8 @@ export const trackerPatch = z.strictObject({
 });
 export type TrackerPatch = z.input<typeof trackerPatch>;
 
-const value = z.union([z.string().max(20_000), z.number().finite(), z.boolean(), z.null()]);
+/** A list value is only meaningful for `images` fields (picture URLs). */
+const value = z.union([z.string().max(20_000), z.number().finite(), z.boolean(), z.null(), z.array(z.string().max(20_000))]);
 
 export const recordInput = z.strictObject({
   /** Update this record. Omit (and give externalRef or nothing) to create. */
@@ -175,8 +176,43 @@ function coerceOne(f: TrackerField, v: unknown): unknown {
       if (!/^https?:\/\//i.test(s)) throw bad('an http(s) URL');
       return s;
     }
+    case 'image': {
+      const [first] = imageUrls(v);
+      if (!first) throw bad('a picture URL (http(s), or a data:image URL)');
+      return first;
+    }
+    case 'images': {
+      const list = imageUrls(v);
+      if (!list.length) throw bad('a list of picture URLs (an array, or URLs separated by spaces, commas or new lines; Markdown images work too)');
+      return list;
+    }
     default:
+      if (Array.isArray(v)) return v.map(String).join('\n');
       if (typeof v !== 'string') return String(v);
       return v;
   }
+}
+
+const IMAGE_URL = /^(https?:\/\/|data:image\/[a-z0-9.+-]+;base64,)/i;
+
+/**
+ * Picture URLs out of whatever an agent sends: an array, one URL, URLs split by
+ * whitespace or commas, or Markdown (`![alt](url)`). Order kept, duplicates
+ * dropped, anything that is not an http(s) or data:image URL ignored.
+ */
+export function imageUrls(v: unknown): string[] {
+  const parts: string[] = [];
+  const take = (s: string) => {
+    const md = [...s.matchAll(/!\[[^\]]*\]\(\s*([^)\s]+)[^)]*\)/g)].map((m) => m[1]!);
+    if (md.length) parts.push(...md);
+    else parts.push(...s.split(/[\s,]+/));
+  };
+  if (Array.isArray(v)) for (const x of v) take(String(x));
+  else if (typeof v === 'string') take(v);
+  const out: string[] = [];
+  for (const raw of parts) {
+    const u = raw.trim().replace(/^<|>$/g, '');
+    if (u && IMAGE_URL.test(u) && !out.includes(u)) out.push(u);
+  }
+  return out;
 }
