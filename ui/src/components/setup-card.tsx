@@ -12,13 +12,8 @@ function Ring({ value, total }: { value: number; total: number }) {
   const c = 2 * Math.PI * r;
   return (
     <svg className="ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
-      <defs>
-        <linearGradient id="ring-grad" x1="0" y1="0" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#a78bfa" /><stop offset="1" stopColor="#22d3ee" />
-        </linearGradient>
-      </defs>
       <circle cx="28" cy="28" r={r} className="ring-track" />
-      <circle cx="28" cy="28" r={r} className="ring-fill" stroke="url(#ring-grad)" strokeDasharray={c} strokeDashoffset={c * (1 - (total ? value / total : 0))} />
+      <circle cx="28" cy="28" r={r} className="ring-fill" stroke="var(--ink)" strokeDasharray={c} strokeDashoffset={c * (1 - (total ? value / total : 0))} />
       <text x="28" y="32" textAnchor="middle">{value}/{total}</text>
     </svg>
   );

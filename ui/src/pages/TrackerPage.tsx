@@ -116,9 +116,9 @@ function Table({ t, records, dir, onOpen }: { t: Tracker; records: TrackerRecord
           {sorted.map((r) => (
             <tr key={r.id} className="trk-row" onClick={() => onOpen(r.id)}>
               <td><button type="button" className="trk-link" onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}>{r.title}</button></td>
-              <td><Chip tone={stageTone(t, r.stage)}>{t.stages.find((x) => x.key === r.stage)?.label ?? r.stage}</Chip></td>
-              {cols.map((f) => <td key={f.key} className={NUMERIC_TYPES.has(f.type) ? 'num' : undefined}>{fieldText(f, r.values[f.key], (id) => dir.agentName(id))}</td>)}
-              <td className="feed-time">{ago(r.updatedAt)}</td>
+              <td data-label="Stage"><Chip tone={stageTone(t, r.stage)}>{t.stages.find((x) => x.key === r.stage)?.label ?? r.stage}</Chip></td>
+              {cols.map((f) => <td key={f.key} data-label={f.label} className={NUMERIC_TYPES.has(f.type) ? 'num' : undefined}>{fieldText(f, r.values[f.key], (id) => dir.agentName(id))}</td>)}
+              <td className="feed-time" data-label="Updated">{ago(r.updatedAt)}</td>
             </tr>
           ))}
         </tbody>

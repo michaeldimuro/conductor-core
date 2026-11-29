@@ -131,23 +131,15 @@ export function Panel({ title, actions, children, flush, className, icon }: { ti
   );
 }
 
-/** The Conductor mark: the violet→blue→cyan gradient tile with a baton tip over three voices. */
+/** The Conductor mark: an inverted tile with a baton tip over three voices. It follows the theme's ink. */
 export function Logo({ size = 24 }: { size?: number }) {
-  const id = useId();
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#a78bfa" />
-          <stop offset=".5" stopColor="#3b82f6" />
-          <stop offset="1" stopColor="#22d3ee" />
-        </linearGradient>
-      </defs>
-      <rect x="3" y="3" width="34" height="34" rx="11" fill={`url(#${id})`} />
-      <rect x="11" y="18" width="4" height="11" rx="2" fill="#0b0820" />
-      <rect x="18" y="12.5" width="4" height="16.5" rx="2" fill="#0b0820" />
-      <rect x="25" y="21" width="4" height="8" rx="2" fill="#0b0820" />
-      <circle cx="28.5" cy="12.5" r="2.6" fill="#fff" />
+      <rect x="3" y="3" width="34" height="34" rx="10" fill="var(--accent-fill)" />
+      <rect x="11" y="18" width="4" height="11" rx="2" fill="var(--accent-ink)" />
+      <rect x="18" y="12.5" width="4" height="16.5" rx="2" fill="var(--accent-ink)" />
+      <rect x="25" y="21" width="4" height="8" rx="2" fill="var(--accent-ink)" />
+      <circle cx="28.5" cy="12.5" r="2.6" fill="var(--accent-ink)" />
     </svg>
   );
 }
