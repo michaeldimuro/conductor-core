@@ -14,6 +14,8 @@ import { workRoutes } from './routes/work.js';
 import { routineRoutes } from './routes/routines.js';
 import { trackerRoutes } from './routes/trackers.js';
 import { appRoutes } from './routes/apps.js';
+import { FrameTokens } from './app-frame.js';
+import { createAppPreviewer, type Previewer } from './app-preview.js';
 import { runRoutes } from './routes/runs.js';
 import { capabilityRoutes } from './routes/capabilities.js';
 import { providerRoutes } from './routes/providers.js';
@@ -98,6 +100,26 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
   };
 
   const guard = new OriginGuard(s);
+  const frameTokens = new FrameTokens(() => s.kernel.clock.now());
+  let boundPort: number | null = null;
+  let previewer: Previewer | null = null;
+  let previewToken: { token: string; until: number } | null = null;
+  const PREVIEW_TOKEN_MS = 6 * 3600_000;
+  if (s.apps) {
+    previewer = createAppPreviewer({
+      app, apps: s.apps, tokens: frameTokens,
+      origin: () => (boundPort === null ? null : `http://${isLoopbackHost(boundHost ?? '127.0.0.1') ? (boundHost === 'localhost' || boundHost === '::1' ? '127.0.0.1' : (boundHost ?? '127.0.0.1')) : '127.0.0.1'}:${boundPort}`),
+      bearer: () => {
+        const now = Date.now();
+        if (!previewToken || previewToken.until - 60_000 < now) {
+          previewToken = { token: s.governance.tokens.issueDeviceToken('workspace app previews (agents, read-only)', PREVIEW_TOKEN_MS), until: now + PREVIEW_TOKEN_MS };
+        }
+        return previewToken.token;
+      },
+      org: (orgId) => { const o = s.org.getOrg(orgId); return { id: o.id, slug: o.slug, name: o.name }; },
+    });
+    s.apps.setPreviewer(previewer.preview);
+  }
   let events: { close(): void } | null = null;
 
   await app.register(async (api) => {
@@ -109,7 +131,7 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
     workRoutes(api, s);
     routineRoutes(api, s);
     trackerRoutes(api, s);
-    appRoutes(api, s);
+    appRoutes(api, s, frameTokens);
     runRoutes(api, s);
     capabilityRoutes(api, s);
     reachRoutes(api, s, opts.gateways);
@@ -141,11 +163,15 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
         );
       }
       await app.listen({ host, port });
+      const addr = app.server.address();
+      boundPort = addr && typeof addr === 'object' ? addr.port : port;
     },
     async close() {
       if (closed) return;
       closed = true;
       stopOutbound();
+      s.apps?.setPreviewer(null);
+      await previewer?.close();
       (events as { close(): void } | null)?.close();
       await app.close();
     },

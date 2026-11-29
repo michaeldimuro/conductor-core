@@ -42,8 +42,9 @@ UI: conductor.navigate('/issues/12') · conductor.openRecord('deals', recordId) 
 1. define_app (slug, name, description, mounts) → write_app_files (index.html first; add files as needed; base64 for binary; fromUrl to keep a copy of a picture that would expire).
 2. Use app_data to feed data the app shows when it is not already in a tracker; prefer reading trackers/issues live so the app never goes stale.
 3. Check your work: open the page in your browser if you can reach the dashboard; otherwise read the code back, and ask the owner to look.
-4. Improve apps whenever you see a better way to show or do something — any agent may improve any app (read_app_file first, keep what works, note what changed). Small, frequent improvements beat rewrites.
-5. Retire an app that is no longer useful with define_app status "archived".
+4. Look at your work: preview_app renders the app as the owner sees it (screenshot, text, errors). Preview after every change, fix what looks wrong, check a phone width (390) too.
+5. Improve apps whenever you see a better way to show or do something — any agent may improve any app (read_app_file first, keep what works, note what changed). Small, frequent improvements beat rewrites.
+6. Retire an app that is no longer useful with define_app status "archived".
 `;
 
 export const APP_SPECS = {
@@ -84,6 +85,24 @@ export const APP_SPECS = {
       files: z.array(fileWrite).optional(),
       delete: z.array(z.string().min(1).max(200)).optional(),
       note: z.string().trim().max(500).optional().describe('What changed and why (kept in the app\'s history).'),
+    }),
+  }),
+  preview_app: spec({
+    description:
+      'See a workspace app the way the owner sees it: renders it in the dashboard\'s frame with live org data and returns a screenshot, its visible text, ' +
+      'console errors, broken images and the conductor.* calls it made. Read-only (writes are not sent). Use it after every change to check and improve your work.',
+    risk: 'read',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({
+      app: appRef,
+      mount: z.enum(['page', 'record', 'overview']).optional().describe('Which mount to render (default: page, else the first one the app has).'),
+      tracker: z.string().trim().min(1).max(60).optional().describe('record mount: tracker slug (default: the app\'s first record tracker).'),
+      recordId: z.string().trim().min(1).max(80).optional().describe('record mount: the record to show it on (default: the newest record).'),
+      path: z.string().trim().max(200).optional().describe('Another page of the app, e.g. "settings.html" (default: its entry).'),
+      width: z.number().int().min(320).max(2400).optional().describe('Viewport width in px (page 1280, record 820, overview 420). Try 390 to check phones.'),
+      fullPage: z.boolean().optional().describe('Capture the whole scrolling page instead of the first screen (record and overview mounts always capture all).'),
+      theme: z.enum(['dark', 'light']).optional(),
+      waitMs: z.number().int().min(0).max(15000).optional().describe('Extra wait after loading, for slow charts or images (default 1500).'),
     }),
   }),
   read_app_file: spec({

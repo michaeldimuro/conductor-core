@@ -45,10 +45,10 @@ describe('conductor-tasks tool provider', () => {
         'request_approval', 'run_playbook', 'list_playbooks', 'propose_termination', 'propose_budget_change', 'propose_skill_grant', 'save_artifact',
         'view_attachment', 'hand_off', 'schedule_run', 'list_schedules', 'cancel_schedule', 'update_goal',
         'list_trackers', 'define_tracker', 'upsert_record', 'log_record_event', 'find_records', 'update_instructions', 'save_playbook',
-        'list_apps', 'define_app', 'write_app_files', 'read_app_file', 'app_data',
+        'list_apps', 'define_app', 'write_app_files', 'preview_app', 'read_app_file', 'app_data',
       ].sort(),
     );
-    const reads = ['inbox', 'get_issue', 'search_issues', 'list_goals', 'list_team', 'list_playbooks', 'view_attachment', 'list_schedules', 'list_trackers', 'find_records', 'list_apps', 'read_app_file'];
+    const reads = ['inbox', 'get_issue', 'search_issues', 'list_goals', 'list_team', 'list_playbooks', 'view_attachment', 'list_schedules', 'list_trackers', 'find_records', 'list_apps', 'preview_app', 'read_app_file'];
     for (const def of defs) {
       expect(def.description.length).toBeGreaterThan(20);
       expect(def.risk).toBe(reads.includes(def.name) ? 'read' : 'write');

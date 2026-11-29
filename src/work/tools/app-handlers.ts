@@ -1,9 +1,9 @@
 import { ConductorError, invalid } from '../../shared/errors.js';
 import type { AppManifest, WorkspaceAppService } from '../apps.js';
 import { APP_GUIDE } from './app-defs.js';
-import { actorOf, type Handlers, type ToolEnv } from './support.js';
+import { actorOf, rawResult, type Handlers, type ToolEnv } from './support.js';
 
-type AppTools = 'list_apps' | 'define_app' | 'write_app_files' | 'read_app_file' | 'app_data';
+type AppTools = 'list_apps' | 'define_app' | 'write_app_files' | 'preview_app' | 'read_app_file' | 'app_data';
 
 const svc = (env: ToolEnv): WorkspaceAppService => {
   if (!env.apps) throw new ConductorError('unavailable', 'workspace apps are not available in this daemon');
@@ -45,6 +45,18 @@ export const appHandlers: Handlers<AppTools> = {
   async write_app_files(env, ctx, args) {
     const r = await svc(env).writeFiles(ctx.orgId, args.app, args.files ?? [], args.delete ?? [], actorOf(ctx), args.note);
     return { app: appView(r.app), written: r.written, deleted: r.deleted };
+  },
+
+  async preview_app(env, ctx, args) {
+    const { app, ...opts } = args;
+    const p = await svc(env).preview(ctx.orgId, app, opts);
+    const report = {
+      app, mount: p.mount, width: p.width, title: p.title, contentHeight: p.contentHeight,
+      errors: p.errors, brokenImages: p.images.broken, imageCount: p.images.total, calls: p.calls, notes: p.notes,
+      visibleText: p.text,
+      next: p.errors.length || p.images.broken.length ? 'Fix the errors above, write the files, then preview again.' : 'Looks clean. Check it against what the owner needs; try width 390 for phones.',
+    };
+    return rawResult({ content: [{ type: 'text', text: JSON.stringify(report, null, 2) }, { type: 'image', data: p.image.toString('base64'), mimeType: p.mimeType }] });
   },
 
   read_app_file(env, ctx, args) {

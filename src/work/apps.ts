@@ -3,7 +3,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import type { Kernel } from '../contracts/kernel.js';
 import type { OrgService } from '../contracts/org-work.js';
 import { AUTONOMY, type Actor } from '../contracts/types.js';
-import { forbidden, invalid, notFound } from '../shared/errors.js';
+import { ConductorError, forbidden, invalid, notFound } from '../shared/errors.js';
 import { resolveInside } from '../shared/paths.js';
 import { createWorkCtx, parse, requireOrg, type WorkCtx } from './context.js';
 import { actingAgent } from './permissions.js';
@@ -49,7 +49,39 @@ export interface WorkspaceAppService {
   dataAll(orgId: string, slug: string): Record<string, unknown>;
   dataSet(orgId: string, slug: string, key: string, value: unknown, actor: Actor): void;
   dataDelete(orgId: string, slug: string, key: string, actor: Actor): boolean;
+  /** Render the app the way the owner sees it (screenshot, text, errors). Read-only. */
+  preview(orgId: string, slug: string, opts?: AppPreviewOptions): Promise<AppPreview>;
+  /** Installed by the API server, which owns the frames the preview loads. */
+  setPreviewer(fn: AppPreviewer | null): void;
 }
+
+export interface AppPreviewOptions {
+  mount?: 'page' | 'record' | 'overview';
+  tracker?: string;
+  recordId?: string;
+  /** A page of the app other than its entry, e.g. "settings.html". */
+  path?: string;
+  width?: number;
+  fullPage?: boolean;
+  theme?: 'dark' | 'light';
+  waitMs?: number;
+}
+
+export interface AppPreview {
+  image: Buffer;
+  mimeType: string;
+  mount: Record<string, unknown>;
+  width: number;
+  title: string;
+  text: string;
+  contentHeight: number;
+  images: { total: number; broken: string[] };
+  errors: string[];
+  calls: Array<{ call: string; ok: boolean; note?: string }>;
+  notes: string[];
+}
+
+export type AppPreviewer = (orgId: string, slug: string, opts?: AppPreviewOptions) => Promise<AppPreview>;
 
 const MANIFEST = 'manifest.json';
 const FILES = 'files';
@@ -185,7 +217,15 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService): Work
     return next;
   };
 
+  let previewer: AppPreviewer | null = null;
   const service: WorkspaceAppService = {
+    setPreviewer(fn) { previewer = fn; },
+    async preview(orgId, slug, opts) {
+      const a = service.get(orgId, slug);
+      if (!previewer) throw new ConductorError('unavailable', 'app previews are not available in this daemon (no API server)');
+      if (!service.files(orgId, a.slug).length) throw invalid(`app "${a.slug}" has no files yet: write them with write_app_files first`);
+      return previewer(orgId, a.slug, opts);
+    },
     find,
     get,
     list(orgId, opts = {}) {
