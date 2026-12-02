@@ -46,6 +46,7 @@ export const ID_PREFIX = {
   trackerRecord: 'trr',
   trackerEvent: 'tre',
   memoryEdge: 'mge',
+  notification: 'ntf',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIX;

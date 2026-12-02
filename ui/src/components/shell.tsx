@@ -17,6 +17,7 @@ import { useNeeds } from '../lib/work.js';
 import { monthStart } from '../lib/format.js';
 import { useTrackers } from '../lib/trackers.js';
 import { useApps } from './app-frame.js';
+import { AppBadgePill, NoticeBell } from './notifications.js';
 import { AppGlyph } from '../pages/Apps.js';
 
 
@@ -206,7 +207,7 @@ function WorkspaceNav({ orgId, base }: { orgId: string; base: string }) {
       <h2 className="rail-title">Workspace</h2>
       <ul className="rail-main">
         {pages.map((a) => (
-          <li key={a.slug}><NavLink to={`${base}/apps/${a.slug}`}><AppGlyph app={a} /><span className="grow truncate">{a.name}</span></NavLink></li>
+          <li key={a.slug}><NavLink to={`${base}/apps/${a.slug}`}><AppGlyph app={a} /><span className="grow truncate">{a.name}</span><AppBadgePill badge={a.badge} /></NavLink></li>
         ))}
         {trackers.map(({ tracker: t, summary: s }) => (
           <li key={t.id}><NavLink to={`${base}/trackers/${t.slug}`}><Icon name="grid" className="nav-icon" /><span className="grow truncate">{t.name}</span>{s.open > 0 ? <span className="rail-count">{s.open}</span> : null}</NavLink></li>
@@ -332,6 +333,7 @@ export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Orga
             {liveState === 'reconnecting' ? <span className="status status-warn"><Lamp tone="warn" />Reconnecting</span> : null}
           </div>
           {status.data ? <KillSwitch status={status.data} org={org} /> : null}
+          {org && base ? <NoticeBell orgId={org.id} base={base} /> : null}
           <Link className="strip-btn strip-approvals" to="/approvals">
             <Icon name="approvals" size={14} />
             <span>Approvals</span>

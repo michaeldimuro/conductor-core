@@ -42,7 +42,12 @@ export interface AppBackends {
   close(): Promise<void>;
 }
 
+/** What a backend module pushed to Conductor (ctx.notify / ctx.badge). */
+export type BackendSignal = { type: 'notify'; notice: Record<string, unknown> } | { type: 'badge'; badge: unknown };
+
 export interface BackendOptions {
+  /** Called with signals a backend sends (keyed like calls: "<orgId>/<slug>"). */
+  onSignal?: (key: string, signal: BackendSignal) => void;
   idleMs?: number;
   callTimeoutMs?: number;
   startTimeoutMs?: number;
@@ -104,6 +109,12 @@ export function createAppBackends(opts: BackendOptions = {}): AppBackends {
     const stderr: string[] = [];
     transport.stderr?.on('data', (d: Buffer) => { stderr.push(d.toString()); if (stderr.length > 40) stderr.splice(0, stderr.length - 40); });
     const client = new Client({ name: 'conductor', version: '1' });
+    client.fallbackNotificationHandler = async (n) => {
+      if (n.method !== 'notifications/conductor/signal' || !opts.onSignal) return;
+      const p = (n.params ?? {}) as Record<string, unknown>;
+      if (p.type === 'notify' && p.notice && typeof p.notice === 'object') opts.onSignal(key, { type: 'notify', notice: p.notice as Record<string, unknown> });
+      else if (p.type === 'badge') opts.onSignal(key, { type: 'badge', badge: p.badge ?? null });
+    };
     const r: Running = { version: loc.version, client, transport, tools: [], stderr, idle: null, busy: 0 };
     transport.onclose = () => { void running.get(key)?.then((x) => { if (x === r) running.delete(key); }).catch(() => {}); };
     try {

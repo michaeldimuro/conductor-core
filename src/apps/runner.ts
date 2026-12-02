@@ -36,6 +36,10 @@ interface AppContext {
   log: (...args: unknown[]) => void;
   /** Who is calling: { kind: 'agent' | 'owner' | 'system', id, name }. */
   caller?: { kind: string; id: string | null; name: string };
+  /** Push a notification into Conductor's feed: { title, body?, link?, level?: info|success|warning|urgent, tag? }. Urgent ones also reach the owner's phone. */
+  notify: (n: Record<string, unknown>) => void;
+  /** The app's badge in the sidebar: a count, a short text, { count | text, tone }, or null to clear. */
+  badge: (b: unknown) => void;
 }
 
 const [filesDir, storeDir, entry, slug, orgSlug] = process.argv.slice(2) as [string, string, string, string, string];
@@ -47,6 +51,13 @@ console.info = toErr;
 console.debug = toErr;
 
 let db: DatabaseSync | null = null;
+let server: Server | null = null;
+const signal = (params: Record<string, unknown>) => {
+  if (!server) throw new Error('not connected yet: notify and badge work from tools (and after setup returns)');
+  // A custom MCP notification: the daemon's client routes it to the notification feed / the sidebar.
+  void (server as unknown as { notification(n: { method: string; params: Record<string, unknown> }): Promise<void> })
+    .notification({ method: 'notifications/conductor/signal', params }).catch((e: unknown) => toErr('signal failed', String(e)));
+};
 const ctx: AppContext = {
   app: { slug, org: orgSlug },
   get db() {
@@ -55,6 +66,8 @@ const ctx: AppContext = {
   },
   store: storeDir,
   log: toErr,
+  notify: (n) => signal({ type: 'notify', notice: n }),
+  badge: (b) => signal({ type: 'badge', badge: b === undefined ? null : b }),
 };
 
 const mod = (await import(pathToFileURL(join(filesDir, entry)).href)) as { default?: unknown; tools?: Record<string, ToolDef> };
@@ -65,7 +78,7 @@ for (const [name, t] of Object.entries(tools)) {
   if (typeof t?.run !== 'function') throw new Error(`tool "${name}" has no run(args, ctx) function`);
 }
 
-const server = new Server({ name: `app-${slug}`, version: '1' }, { capabilities: { tools: {} } });
+server = new Server({ name: `app-${slug}`, version: '1' }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: Object.entries(tools).map(([name, t]) => ({
     name,

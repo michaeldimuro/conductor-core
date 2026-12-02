@@ -6,6 +6,7 @@ import type { AdapterRegistry, AdapterRescanResult } from '../contracts/adapter.
 import { createGovernance } from '../governance/index.js';
 import { createOrgService } from '../org/index.js';
 import { createWorkService, createTasksToolProvider, createRoutineService, createTrackerService, createWorkspaceAppService } from '../work/index.js';
+import { createNotificationService } from '../work/notifications.js';
 import { createSkillService } from '../skills/index.js';
 import { createMemoryService, createUtilityModel, createEmbedder } from '../memory/index.js';
 import { createConnectorGateway, createFilesToolProvider } from '../connectors/index.js';
@@ -75,7 +76,10 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const work = createWorkService(kernel, { org });
   const routines = createRoutineService(kernel, org);
   const trackers = createTrackerService(kernel, org);
-  const apps = createWorkspaceAppService(kernel, org);
+  const notices = createNotificationService(kernel, {
+    dashboardUrl: (orgId, route) => { try { return `${publicUrl()}/o/${org.getOrg(orgId).slug}${route}`; } catch { return null; } },
+  });
+  const apps = createWorkspaceAppService(kernel, org, { notices });
 
   const utility = createUtilityModel(kernel, { budgets: governance.budgets });
   const embedder = createEmbedder(kernel);
@@ -140,7 +144,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const meetings = createMeetingService(kernel, { org, work, memory, utility, runtime });
 
   return {
-    kernel, org, work, routines, trackers, apps, governance, skills, memory, connectors, browser, runtime, registry, utility, embedder,
+    kernel, org, work, routines, trackers, apps, notices, governance, skills, memory, connectors, browser, runtime, registry, utility, embedder,
     providerAuth, models, voice, meetings,
     baseUrl, publicUrl, version: VERSION, config, rescanAdapters,
     async close(closeOpts: CloseOptions = {}) {

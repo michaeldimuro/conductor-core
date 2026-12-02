@@ -194,6 +194,8 @@ export function createAppPreviewer(d: PreviewerDeps): Previewer {
         case 'navigate': notes.push(`navigate → ${String(params.path)}`); return true;
         case 'toast': notes.push(`toast: ${String(params.message ?? '').slice(0, 200)}`); return true;
         case 'log': errors.push(`app error: ${String(params.message ?? '').slice(0, 300)}`); return true;
+        case 'notify': notes.push(`notify (not sent in preview): ${String(params.title ?? '').slice(0, 200)}`); return true;
+        case 'badge': notes.push(`badge (not set in preview): ${JSON.stringify(params.badge ?? null).slice(0, 60)}`); return true;
         case 'subscribe': case 'resize': return true;
         default: throw new Error(`unknown method ${method}`);
       }

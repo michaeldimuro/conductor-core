@@ -229,6 +229,13 @@ export class ConductorClient {
   appSource = (org: string, app: string, path: string) => this.get<t.AppFileContent>(`${this.app(org, app)}/source/${path.split('/').map(e).join('/')}`);
   callApp = (org: string, app: string, tool: string, args: Record<string, unknown> = {}) =>
     this.post<{ result: unknown }>(`/orgs/${encodeURIComponent(org)}/apps/${encodeURIComponent(app)}/call`, { tool, args }).then((r) => r.result);
+  notifyFromApp = (org: string, app: string, notice: Record<string, unknown>) => this.post<t.Notice>(`${this.app(org, app)}/notify`, notice);
+  setAppBadge = (org: string, app: string, badge: unknown) => this.put<{ badge: t.AppBadge | null }>(`${this.app(org, app)}/badge`, { badge });
+  renameApp = (org: string, app: string, slug: string) => this.post<t.AppManifest>(`${this.app(org, app)}/rename`, { slug });
+  listNotices = (org: string, q: { unread?: boolean; limit?: number; before?: number } = {}) =>
+    this.get<{ items: t.Notice[]; unread: number }>(`/orgs/${encodeURIComponent(org)}/notifications${qs({ unread: q.unread ? 'true' : undefined, limit: q.limit, before: q.before })}`);
+  readNotices = (org: string, ids?: string[]) => this.post<{ changed: number }>(`/orgs/${encodeURIComponent(org)}/notifications/read`, ids ? { ids } : {});
+  clearNotices = (org: string) => this.post<{ removed: number }>(`/orgs/${encodeURIComponent(org)}/notifications/clear`, {});
   appFrame = (org: string, app: string) => this.post<t.AppFrameResponse>(`${this.app(org, app)}/frame`);
   appData = (org: string, app: string) => this.get<Record<string, unknown>>(`${this.app(org, app)}/data`);
   setAppData = (org: string, app: string, key: string, value: unknown) => this.put<t.Ok>(`${this.app(org, app)}/data/${e(key)}`, { value });

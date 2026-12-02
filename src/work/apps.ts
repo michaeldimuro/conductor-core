@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import type { Kernel } from '../contracts/kernel.js';
 import type { OrgService } from '../contracts/org-work.js';
@@ -7,9 +7,10 @@ import { ConductorError, forbidden, invalid, notFound } from '../shared/errors.j
 import { resolveInside } from '../shared/paths.js';
 import { createWorkCtx, parse, requireOrg, type WorkCtx } from './context.js';
 import { actingAgent } from './permissions.js';
-import { createAppBackends, type AppBackends, type BackendTool, type Caller } from './app-backends.js';
+import { createAppBackends, type BackendOptions, type BackendSignal, type BackendTool, type Caller } from './app-backends.js';
+import type { NoticeInput, NotificationService, Notice } from './notifications.js';
 import {
-  APP_LIMITS, appDefinition, appFilePath, appPatch, dataKey, fileWrite,
+  APP_LIMITS, appDefinition, appFilePath, appPatch, dataKey, fileWrite, toBadge, type AppBadge,
   type AppChange, type AppDefinition, type AppFile, type AppManifest, type AppPatch, type FileWrite,
 } from './app-schemas.js';
 
@@ -60,6 +61,17 @@ export interface WorkspaceAppService {
   callTool(orgId: string, slug: string, tool: string, args: Record<string, unknown>, opts?: { readOnlyOnly?: boolean; actor?: Actor }): Promise<unknown>;
   /** Stop every backend process. */
   close(): Promise<void>;
+  /** Push a notification into the feed on behalf of the app. */
+  notify(orgId: string, slug: string, input: NoticeInput, actor?: Actor): Notice;
+  /** Set (or clear with null) the app's sidebar badge. */
+  setBadge(orgId: string, slug: string, badge: unknown): AppBadge | null;
+  /** Give the app a new slug; the old one keeps resolving to it. Owner only. */
+  rename(orgId: string, slug: string, to: string, actor: Actor): AppManifest;
+}
+
+export interface WorkspaceAppOptions {
+  backends?: BackendOptions;
+  notices?: NotificationService;
 }
 
 export interface AppPreviewOptions {
@@ -91,6 +103,7 @@ export interface AppPreview {
 export type AppPreviewer = (orgId: string, slug: string, opts?: AppPreviewOptions) => Promise<AppPreview>;
 
 const MANIFEST = 'manifest.json';
+const BADGE = 'badge.json';
 const FILES = 'files';
 const DATA = 'data.json';
 const HISTORY = 'history.jsonl';
@@ -148,7 +161,10 @@ async function download(url: string): Promise<Buffer> {
  * the app's web files under `files/`, its data store `data.json` and an
  * append-only `history.jsonl` of every change (who, what, which files).
  */
-export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backends: AppBackends = createAppBackends()): WorkspaceAppService {
+export function createWorkspaceAppService(kernel: Kernel, org: OrgService, options: WorkspaceAppOptions = {}): WorkspaceAppService {
+  // Backends report notify/badge signals keyed "<orgId>/<slug>"; they are routed once the service exists.
+  let onSignal: (key: string, sig: BackendSignal) => void = () => {};
+  const backends = createAppBackends({ ...options.backends, onSignal: (key, sig) => onSignal(key, sig) });
   const ctx: WorkCtx = createWorkCtx(kernel, org);
   const orgSlug = (orgId: string): string => requireOrg(ctx, orgId).slug;
   const appsRoot = (orgId: string): string => kernel.paths.apps(orgSlug(orgId));
@@ -158,7 +174,9 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backe
   const readManifest = (dir: string): AppManifest | null => {
     try {
       const m = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')) as AppManifest;
-      return { ...m, pinned: m.pinned ?? m.mounts.page, server: m.server ?? null };
+      let badge: AppBadge | null = null;
+      try { badge = toBadge(JSON.parse(readFileSync(join(dir, BADGE), 'utf8'))); } catch { /* none */ }
+      return { ...m, pinned: m.pinned ?? m.mounts.page, server: m.server ?? null, badge };
     } catch {
       return null;
     }
@@ -172,7 +190,10 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backe
     if (!m) throw notFound('workspace app', slug);
     return m;
   };
-  const save = (orgId: string, m: AppManifest) => atomicWrite(join(dirOf(orgId, m.slug), MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
+  const save = (orgId: string, m: AppManifest) => {
+    const { badge: _badge, ...stored } = m;
+    atomicWrite(join(dirOf(orgId, m.slug), MANIFEST), `${JSON.stringify(stored, null, 2)}\n`);
+  };
   const log = (orgId: string, m: AppManifest, actor: Actor, change: AppChange['change'], summary: string, paths?: string[]) => {
     const line: AppChange = { at: m.updatedAt, version: m.version, actorKind: kindOf(actor), actorId: actor.id ?? null, change, summary, ...(paths?.length ? { paths } : {}) };
     try {
@@ -263,6 +284,38 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backe
       return value;
     },
     close: () => backends.close(),
+    notify(orgId, slug, input, actor) {
+      const m = get(orgId, slug);
+      if (!options.notices) throw new ConductorError('unavailable', 'notifications are not available in this daemon');
+      const data = { ...(input.data ?? {}), app: m.slug, appName: m.name, ...(actor?.kind === 'agent' ? { agentId: actor.id } : {}) };
+      return options.notices.push(orgId, { ...input, data, link: input.link === undefined ? `/apps/${m.slug}` : input.link }, { kind: 'app', id: m.slug });
+    },
+    setBadge(orgId, slug, raw) {
+      const m = get(orgId, slug);
+      const badge = toBadge(raw);
+      const file = join(dirOf(orgId, m.slug), BADGE);
+      if (badge) atomicWrite(file, JSON.stringify(badge)); else rmSync(file, { force: true });
+      ctx.emit('app.badge', { orgId, app: m.slug });
+      return badge;
+    },
+    rename(orgId, slug, to, actor) {
+      if (actor.kind !== 'human') throw forbidden('renaming an app is the owner\'s choice');
+      const m = get(orgId, slug);
+      const next = parse(appDefinition.shape.slug, to);
+      if (next === m.slug) return m;
+      if (find(orgId, next)) throw invalid(`an app called "${next}" already exists`);
+      const from = dirOf(orgId, m.slug);
+      const target = dirOf(orgId, next);
+      void backends.stop(`${orgId}/${m.slug}`);
+      renameSync(from, target);
+      // The old slug keeps working (links, agents' notes): a link beside the folder points to it.
+      symlinkSync(next, from);
+      const renamed = touch({ ...m, slug: next, aliases: [...new Set([...(m.aliases ?? []), m.slug])] }, actor);
+      save(orgId, renamed);
+      log(orgId, renamed, actor, 'updated', `renamed from "${m.slug}" to "${next}"`);
+      ctx.emit('app.changed', { orgId, app: next, change: 'updated', version: renamed.version });
+      return renamed;
+    },
     setPreviewer(fn) { previewer = fn; },
     async preview(orgId, slug, opts) {
       const a = service.get(orgId, slug);
@@ -391,9 +444,10 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backe
     remove(orgId, slug, actor) {
       const m = get(orgId, slug);
       assertMayRemove(orgId, actor, m);
-      const dir = dirOf(orgId, slug);
+      const dir = dirOf(orgId, m.slug);
       void backends.stop(`${orgId}/${m.slug}`);
       rmSync(dir, { recursive: true, force: true });
+      for (const alias of m.aliases ?? []) rmSync(dirOf(orgId, alias), { force: true });
       kernel.audit.record({ orgId, actor, action: 'app.deleted', entityKind: 'app', entityId: slug, data: { name: m.name, version: m.version } });
       ctx.emit('app.changed', { orgId, app: slug, change: 'deleted', version: m.version });
     },
@@ -427,6 +481,17 @@ export function createWorkspaceAppService(kernel: Kernel, org: OrgService, backe
       ctx.emit('app.data', { orgId, app: slug, key, change: 'deleted' });
       return true;
     },
+  };
+  onSignal = (key, sig) => {
+    const cut = key.indexOf('/');
+    const orgId = key.slice(0, cut);
+    const slug = key.slice(cut + 1);
+    try {
+      if (sig.type === 'badge') service.setBadge(orgId, slug, sig.badge);
+      else service.notify(orgId, slug, sig.notice as NoticeInput);
+    } catch (err) {
+      kernel.log.warn({ err, orgId, app: slug }, 'an app backend signal was refused');
+    }
   };
   return service;
 }

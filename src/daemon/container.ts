@@ -8,6 +8,7 @@ import type { Runtime } from '../runtime/index.js';
 import type { RoutineService } from '../work/routines.js';
 import type { TrackerService } from '../work/trackers.js';
 import type { WorkspaceAppService } from '../work/apps.js';
+import type { NotificationService } from '../work/notifications.js';
 import type { MeetingService, VoiceService } from '../voice/index.js';
 
 /**
@@ -25,6 +26,8 @@ export interface Services {
   trackers?: TrackerService;
   /** Workspace apps: micro apps the org's agents build into the dashboard. */
   apps?: WorkspaceAppService;
+  /** The dashboard's notification feed (apps push into it). */
+  notices?: NotificationService;
   governance: Governance;
   skills: SkillService;
   memory: MemoryService;

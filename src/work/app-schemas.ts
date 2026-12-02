@@ -32,6 +32,25 @@ export const appSlug = z.string().trim().min(1).max(60).regex(/^[a-z][a-z0-9-]*$
 
 const trackerSlug = z.string().trim().min(1).max(60);
 
+/** A sidebar badge: a count and/or a short text, with a tone. */
+export interface AppBadge { count?: number; text?: string; tone?: 'info' | 'good' | 'warn' | 'bad' }
+
+/** Normalise what an app passes as a badge: 3, "new", { count, tone }, or null/0 to clear. */
+export function toBadge(v: unknown): AppBadge | null {
+  if (v === null || v === undefined || v === false || v === 0 || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? { count: Math.max(0, Math.round(v)) } : null;
+  if (typeof v === 'string') return { text: v.trim().slice(0, 8) };
+  if (typeof v === 'object' && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    const out: AppBadge = {};
+    if (typeof o.count === 'number' && Number.isFinite(o.count)) out.count = Math.max(0, Math.round(o.count));
+    if (typeof o.text === 'string' && o.text.trim()) out.text = o.text.trim().slice(0, 8);
+    if (o.tone === 'info' || o.tone === 'good' || o.tone === 'warn' || o.tone === 'bad') out.tone = o.tone;
+    return out.count || out.text ? out : null;
+  }
+  return null;
+}
+
 export const appMounts = z.strictObject({
   /** Shown as its own page, with an entry in the dashboard navigation. Default true. */
   page: z.boolean().optional(),
@@ -94,6 +113,10 @@ export interface AppManifest {
   server: string | null;
   /** Names of the backend's tools, as last seen (for agents' prompts). */
   toolNames?: string[];
+  /** Former slugs that still resolve to this app (after a rename). */
+  aliases?: string[];
+  /** The sidebar badge the app shows (kept beside the manifest, not versioned). */
+  badge?: AppBadge | null;
   position: number;
   status: 'active' | 'archived';
   /** Bumped on every change to the definition or the files: frames reload on a new version. */

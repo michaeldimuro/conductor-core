@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api, errorText, ConductorApiError } from '../lib/api.js';
 import type { AppManifest } from '../lib/api.js';
 import { BridgeError, bridgeFilePath, bridgePath, bridgeQuery, bridgeRoute } from '../lib/app-bridge.js';
@@ -59,17 +59,25 @@ export function AppFrame({ app, mount, className = '' }: { app: AppManifest; mou
     return () => { live = false; };
   }, [org.id, app.slug, app.version, attempt]);
   const mountKey = JSON.stringify(mount);
+  // The page's query string (e.g. ?deal=… from a notification link), for page mounts.
+  // Kept in a ref so a new query re-sends the context without resetting the bridge (and the frame's subscriptions).
+  const search = useLocation().search;
+  const queryRef = useRef<Record<string, string>>({});
+  queryRef.current = mount.kind === 'page' ? Object.fromEntries(new URLSearchParams(search)) : {};
   const context = useMemo(() => ({
     org: { id: org.id, slug: org.slug, name: org.name },
     app: { slug: app.slug, name: app.name, version: app.version },
     mount, base,
   }), [org.id, org.slug, org.name, app.slug, app.name, app.version, mountKey, base]);
+  useEffect(() => {
+    ref.current?.contentWindow?.postMessage({ __conductor: 1, type: 'context', context: { ...context, query: queryRef.current, theme: theme() } }, '*');
+  }, [search]);
 
   useEffect(() => {
     const win = () => ref.current?.contentWindow ?? null;
     const subs = new Set<string>();
     const send = (msg: Record<string, unknown>) => win()?.postMessage({ __conductor: 1, ...msg }, '*');
-    const sendContext = () => send({ type: 'context', context: { ...context, theme: theme() } });
+    const sendContext = () => send({ type: 'context', context: { ...context, query: queryRef.current, theme: theme() } });
     const orgPath = (p: string) => `/api/v1/orgs/${encodeURIComponent(org.id)}${p}`;
 
     const handle = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
@@ -99,6 +107,8 @@ export function AppFrame({ app, mount, className = '' }: { app: AppManifest; mou
           const args = params.args && typeof params.args === 'object' && !Array.isArray(params.args) ? params.args as Record<string, unknown> : {};
           return api.callApp(org.id, target, String(params.tool ?? ''), args);
         }
+        case 'notify': return api.notifyFromApp(org.id, app.slug, params);
+        case 'badge': return api.setAppBadge(org.id, app.slug, params.badge ?? null);
         case 'file': return dataUrl(`/orgs/${encodeURIComponent(org.id)}${bridgeFilePath(params.path)}`);
         case 'subscribe': subs.add(String(params.prefix ?? '*')); return true;
         case 'navigate': nav(`${base}${bridgeRoute(params.path)}`); return true;
@@ -168,4 +178,4 @@ export function AppFrame({ app, mount, className = '' }: { app: AppManifest; mou
 }
 
 /** Live list of the org's active workspace apps. */
-export const useApps = (orgId: string) => useQuery(k(orgId, 'apps'), () => api.listApps(orgId), { orgId, events: ['app.changed'] });
+export const useApps = (orgId: string) => useQuery(k(orgId, 'apps'), () => api.listApps(orgId), { orgId, events: ['app.changed', 'app.badge'] });

@@ -29,6 +29,10 @@ export interface DomainEvents {
   'app.changed': { orgId: string; app: string; change: 'created' | 'updated' | 'files' | 'archived' | 'deleted'; version: number };
   /** A key of a workspace app's data store was written or removed. */
   'app.data': { orgId: string; app: string; key: string; change: 'set' | 'deleted' };
+  /** An app's sidebar badge changed. */
+  'app.badge': { orgId: string; app: string };
+  /** The dashboard's notification feed changed (new, read, cleared). */
+  'notice.changed': { orgId: string; id: string | null; change: 'created' | 'read' | 'cleared' };
   'issue.created': { orgId: string; issueId: string; assigneeAgentId: string | null };
   'issue.assigned': { orgId: string; issueId: string; agentId: string };
   'issue.updated': { orgId: string; issueId: string; status: string };

@@ -527,6 +527,8 @@ export interface TrackerDetail {
 }
 export type TrackerListItem = TrackerDetail;
 export type { AppManifest, AppChange, AppFile, AppFileContent, WriteFilesResult } from '../work/apps.js';
+export type { AppBadge } from '../work/app-schemas.js';
+export type { Notice } from '../work/notifications.js';
 export type { AppDefinition as CreateAppRequest, AppPatch as UpdateAppRequest, FileWrite as AppFileWrite } from '../work/app-schemas.js';
 /** `GET /orgs/:orgId/apps/:app`: the app, its files and recent changes (newest first). */
 export interface AppDetail {

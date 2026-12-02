@@ -53,6 +53,7 @@ Give an app a backend when it owns data or logic (records, calculations, imports
 - ctx.db is the app's private SQLite database (node:sqlite DatabaseSync: exec, prepare(sql).all/get/run). ctx.store is a folder it may write. fetch() reaches the internet. It cannot read other files, run programs or reach other apps' data.
 - Conductor runs it as an MCP server in its own sandboxed process (restarted whenever the app changes). Mark tools that only read with readOnly: true (previews run only those).
 - Agents run its tools with call_app {app, tool, args}; the app's pages with await conductor.app.call('list_items', {q}) (another app's: conductor.apps.call(slug, tool, args)). After a write, pages subscribed with conductor.on('app.data', …) are told to refresh.
+- Notifications and badges: ctx.notify({ title, body, link, level, tag }) puts a notification in the owner's feed (level "urgent" also reaches their phone; same tag replaces the earlier unread one); ctx.badge(3) / ctx.badge({ count: 2, tone: 'warn' }) / ctx.badge(null) sets the app's badge in the sidebar. Call them from tools (e.g. after an update makes a follow-up due). Pages use conductor.app.notify(…) and conductor.app.badge(…); agents use app_notify.
 - Errors: throw new Error('message'); the caller sees it. Keep schema changes additive (ALTER TABLE ADD COLUMN) so existing data survives.
 
 ## How to work
@@ -102,6 +103,24 @@ export const APP_SPECS = {
       app: appRef,
       tool: z.string().trim().min(1).max(64),
       args: z.record(z.string(), z.unknown()).optional().describe('The tool\'s input object.'),
+    }),
+  }),
+  app_notify: spec({
+    description:
+      'On behalf of a workspace app: post a notification to the owner\'s feed and/or set the app\'s sidebar badge. ' +
+      'Use it for what the owner should see or act on (a seller agreed, a follow-up is due, a run found nothing), not for routine progress. ' +
+      'level "urgent" also reaches the owner\'s phone, so keep it for things that need them soon. A `tag` makes a later notice replace the earlier unread one. ' +
+      'badge: a count, a short text, { count | text, tone: info|good|warn|bad }, or null to clear (e.g. the number of deals waiting on the owner).',
+    risk: 'write',
+    minAutonomy: AUTONOMY.ASSIST,
+    schema: z.strictObject({
+      app: appRef,
+      title: z.string().trim().min(1).max(200).optional(),
+      body: z.string().trim().max(4000).optional(),
+      link: z.string().trim().max(2000).optional().describe('A dashboard path (default: the app, e.g. "/apps/deal-pipeline?deal=…") or an http(s) URL.'),
+      level: z.enum(['info', 'success', 'warning', 'urgent']).optional(),
+      tag: z.string().trim().min(1).max(100).optional(),
+      badge: z.union([z.number().int().min(0).max(9999), z.string().trim().max(8), z.strictObject({ count: z.number().int().min(0).max(9999).optional(), text: z.string().trim().max(8).optional(), tone: z.enum(['info', 'good', 'warn', 'bad']).optional() }), z.null()]).optional(),
     }),
   }),
   write_app_files: spec({

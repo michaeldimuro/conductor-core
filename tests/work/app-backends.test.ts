@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuiltinToolProvider } from '../../src/contracts/tools.js';
 import { OWNER } from '../../src/contracts/types.js';
-import { createAppBackends } from '../../src/work/app-backends.js';
 import { createTasksToolProvider, createWorkService, createWorkspaceAppService, type WorkspaceAppService } from '../../src/work/index.js';
 import { createTestKernel, type TestKernel } from '../helpers/kernel.js';
+import { createNotificationService, type NotificationService } from '../../src/work/notifications.js';
 import { createFakeOrg, errorOf, mockApprovals, payloadOf, recordEvents, seedCompany, toolCtx, type Fixture } from './helpers.js';
 
 const SERVER = `
@@ -24,11 +24,13 @@ describe('workspace app backends: modules with their own data, run over MCP', ()
   let apps: WorkspaceAppService;
   let tools: BuiltinToolProvider;
   let f: Fixture;
+  let notices: NotificationService;
 
   beforeEach(() => {
     k = createTestKernel();
     const org = createFakeOrg(k);
-    apps = createWorkspaceAppService(k, org, createAppBackends({ idleMs: 60_000 }));
+    notices = createNotificationService(k, { dashboardUrl: (_o, r) => `http://dash/o/acme${r}` });
+    apps = createWorkspaceAppService(k, org, { backends: { idleMs: 60_000 }, notices });
     tools = createTasksToolProvider(k, { work: createWorkService(k, { org }), org, approvals: mockApprovals(), apps });
     f = seedCompany(k);
   });
@@ -83,5 +85,64 @@ describe('workspace app backends: modules with their own data, run over MCP', ()
     expect(def.backend.error).toMatch(/did not start/);
     expect(errorOf(await tools.call(toolCtx(f.dev), 'call_app', { app: 'broken', tool: 'x' }))).toMatch(/did not start/);
     expect(errorOf(await tools.call(toolCtx(f.dev), 'call_app', { app: 'nothing', tool: 'x' }))).toMatch(/not_found|not found/i);
+  }, 60_000);
+
+  it('apps push notifications into the feed and set their sidebar badge (backend, agents, owner)', async () => {
+    const ev = recordEvents(k);
+    apps.define(f.org.id, { slug: 'deals', name: 'Deals' }, OWNER);
+    await apps.writeFiles(f.org.id, 'deals', [{ path: 'server.js', content: `export const tools = {
+      agree: { description: 'Seller agreed', run: (a, c) => { c.notify({ title: 'Seller agreed: ' + a.item, level: 'urgent', link: '/apps/deals?deal=1', tag: 'agree-1' }); c.badge({ count: 1, tone: 'warn' }); return { ok: true }; } },
+      clear: { description: 'Nothing waiting', run: (a, c) => { c.badge(null); return { ok: true }; } },
+    };` }], [], OWNER);
+    apps.define(f.org.id, { slug: 'deals', server: 'server.js' }, OWNER);
+
+    await apps.callTool(f.org.id, 'deals', 'agree', { item: 'Golf cart' });
+    await vi.waitFor(() => expect(notices.unread(f.org.id)).toBe(1));
+    const [n] = notices.list(f.org.id);
+    expect(n).toMatchObject({ sourceKind: 'app', source: 'deals', level: 'urgent', title: 'Seller agreed: Golf cart', link: '/apps/deals?deal=1' });
+    expect(n!.data).toMatchObject({ app: 'deals', appName: 'Deals' });
+    await vi.waitFor(() => expect(apps.get(f.org.id, 'deals').badge).toEqual({ count: 1, tone: 'warn' }));
+    expect(ev.of('app.badge').length).toBeGreaterThan(0);
+    // Urgent ones also go to the owner's gateways, with an absolute link.
+    expect(ev.of('notification').find((e) => e.kind === 'app')).toMatchObject({ title: 'Seller agreed: Golf cart', link: 'http://dash/o/acme/apps/deals?deal=1' });
+
+    // The same tag replaces the earlier unread one instead of piling up.
+    await apps.callTool(f.org.id, 'deals', 'agree', { item: 'Golf cart' });
+    await vi.waitFor(() => expect(notices.list(f.org.id)).toHaveLength(1));
+
+    // Agents notify and badge on the app's behalf; the badge clears with null.
+    const out = payloadOf<{ notification: { level: string }; badge: unknown }>(await tools.call(toolCtx(f.dev), 'app_notify', { app: 'deals', title: 'Scan found 3 leads', badge: 3 }));
+    expect(out).toMatchObject({ notification: { level: 'info' }, badge: { count: 3 } });
+    expect(notices.list(f.org.id)[0]).toMatchObject({ title: 'Scan found 3 leads', link: '/apps/deals', data: expect.objectContaining({ agentId: f.dev.id }) });
+    await apps.callTool(f.org.id, 'deals', 'clear', {});
+    await vi.waitFor(() => expect(apps.get(f.org.id, 'deals').badge).toBeNull());
+
+    // The owner reads and clears the feed; a bad link is refused.
+    expect(notices.markRead(f.org.id)).toBe(2);
+    expect(notices.unread(f.org.id)).toBe(0);
+    expect(notices.clear(f.org.id)).toBe(2);
+    expect(() => apps.notify(f.org.id, 'deals', { title: 'x', link: 'javascript:alert(1)' })).toThrow(/link/);
+
+    // Conductor's own notifications land in the feed too.
+    k.bus.emit('notification', { orgId: f.org.id, kind: 'approval', title: 'Approve a purchase', body: '' });
+    expect(notices.list(f.org.id)[0]).toMatchObject({ sourceKind: 'conductor', title: 'Approve a purchase', level: 'warning' });
+  }, 60_000);
+
+  it('the owner renames an app; the old slug keeps working', async () => {
+    apps.define(f.org.id, { slug: 'deal-gallery', name: 'Deal Pipeline' }, OWNER);
+    await apps.writeFiles(f.org.id, 'deal-gallery', [{ path: 'server.js', content: "export const tools = { ping: { readOnly: true, run: () => 'pong' } };" }], [], OWNER);
+    apps.define(f.org.id, { slug: 'deal-gallery', server: 'server.js' }, OWNER);
+    expect(await apps.callTool(f.org.id, 'deal-gallery', 'ping', {})).toBe('pong');
+    expect(() => apps.rename(f.org.id, 'deal-gallery', 'deal-pipeline', { kind: 'agent', id: f.dev.id })).toThrow(/owner/);
+
+    const m = apps.rename(f.org.id, 'deal-gallery', 'deal-pipeline', OWNER);
+    expect(m).toMatchObject({ slug: 'deal-pipeline', aliases: ['deal-gallery'] });
+    expect(apps.list(f.org.id).map((a) => a.slug)).toEqual(['deal-pipeline']);
+    expect(apps.get(f.org.id, 'deal-gallery').slug).toBe('deal-pipeline');
+    expect(await apps.callTool(f.org.id, 'deal-pipeline', 'ping', {})).toBe('pong');
+    expect(await apps.callTool(f.org.id, 'deal-gallery', 'ping', {})).toBe('pong');
+    apps.remove(f.org.id, 'deal-pipeline', OWNER);
+    expect(apps.list(f.org.id)).toEqual([]);
+    expect(() => apps.get(f.org.id, 'deal-gallery')).toThrow();
   }, 60_000);
 });

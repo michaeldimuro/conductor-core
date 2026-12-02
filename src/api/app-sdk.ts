@@ -55,7 +55,7 @@ export const APP_SDK_JS = String.raw`(function () {
   };
   var c = {
     version: 1,
-    /** Resolves with the context once the dashboard has sent it: { org, app, mount, theme }. */
+    /** Resolves with the context once the dashboard has sent it: { org, app, mount, theme, query } (query: the page URL's parameters, e.g. a notification link's ?deal=…; re-sent to conductor.on('context') when it changes). */
     ready: function (fn) {
       var pr = ctx ? Promise.resolve(ctx) : new Promise(function (r) { readyFns.push(r); });
       if (fn) pr.then(fn);
@@ -93,7 +93,13 @@ export const APP_SDK_JS = String.raw`(function () {
       chat: function (ref, message) { return api.post('/agents/' + enc(ref) + '/chat', typeof message === 'string' ? { message: message } : message); }
     },
     /** This app's backend (its server module's tools and private datastore). */
-    app: { call: function (tool, args) { return call('appcall', { tool: tool, args: args || {} }); } },
+    app: {
+      call: function (tool, args) { return call('appcall', { tool: tool, args: args || {} }); },
+      /** Push a notification into Conductor's feed: { title, body?, link?, level: info|success|warning|urgent, tag? } (urgent also reaches the owner's phone). */
+      notify: function (n) { return call('notify', typeof n === 'string' ? { title: n } : n); },
+      /** This app's badge in the sidebar: a count, a short text, { count | text, tone: info|good|warn|bad }, or null to clear. */
+      badge: function (b) { return call('badge', { badge: b === undefined ? null : b }); }
+    },
     /** Another app's backend in this organization. */
     apps: { call: function (slug, tool, args) { return call('appcall', { app: slug, tool: tool, args: args || {} }); } },
     /** This app's persistent key-value store (JSON values), shared with the agents that build it. */

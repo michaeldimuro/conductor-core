@@ -3,7 +3,7 @@ import type { AppManifest, WorkspaceAppService } from '../apps.js';
 import { APP_GUIDE } from './app-defs.js';
 import { actorOf, rawResult, type Handlers, type ToolEnv } from './support.js';
 
-type AppTools = 'list_apps' | 'define_app' | 'call_app' | 'write_app_files' | 'preview_app' | 'read_app_file' | 'app_data';
+type AppTools = 'list_apps' | 'define_app' | 'call_app' | 'app_notify' | 'write_app_files' | 'preview_app' | 'read_app_file' | 'app_data';
 
 const svc = (env: ToolEnv): WorkspaceAppService => {
   if (!env.apps) throw new ConductorError('unavailable', 'workspace apps are not available in this daemon');
@@ -64,6 +64,18 @@ export const appHandlers: Handlers<AppTools> = {
 
   async call_app(env, ctx, args) {
     return { result: await svc(env).callTool(ctx.orgId, args.app, args.tool, args.args ?? {}, { actor: actorOf(ctx) }) };
+  },
+
+  async app_notify(env, ctx, args) {
+    const { app, badge, ...n } = args;
+    if (!n.title && badge === undefined) throw new ConductorError('validation', 'give a title (to notify) and/or a badge');
+    const out: Record<string, unknown> = {};
+    if (n.title) {
+      const row = svc(env).notify(ctx.orgId, app, { ...n, title: n.title }, actorOf(ctx));
+      out.notification = { id: row.id, level: row.level, sentToPhone: row.level === 'urgent' };
+    }
+    if (badge !== undefined) out.badge = svc(env).setBadge(ctx.orgId, app, badge);
+    return out;
   },
 
   async write_app_files(env, ctx, args) {

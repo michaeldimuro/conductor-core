@@ -6,6 +6,7 @@ import type { Services } from '../../daemon/container.js';
 import { OWNER } from '../../contracts/types.js';
 import { ConductorError } from '../../shared/errors.js';
 import { appDefinition, appPatch, fileWrite } from '../../work/app-schemas.js';
+import { noticeInput } from '../../work/notifications.js';
 import type { WorkspaceAppService } from '../../work/apps.js';
 import { APP_SDK_JS, FrameTokens, appContentType, framePolicy, injectSdk } from '../app-frame.js';
 import { body, errorBody, orgOf, param, query } from '../http.js';
@@ -18,6 +19,10 @@ const filesBody = z.strictObject({
   note: z.string().trim().max(500).optional(),
 });
 const dataBody = z.strictObject({ value: z.unknown() });
+const badgeBody = z.strictObject({ badge: z.unknown() });
+const renameBody = z.strictObject({ slug: z.string().trim().min(1).max(60) });
+const noticesQ = z.strictObject({ unread: z.enum(['true', 'false']).optional(), limit: z.coerce.number().int().min(1).max(500).optional(), before: z.coerce.number().int().optional() });
+const readBody = z.strictObject({ ids: z.array(z.string().min(1).max(64)).max(500).optional() });
 const callBody = z.strictObject({ tool: z.string().trim().min(1).max(64), args: z.record(z.string(), z.unknown()).optional() });
 
 /** Workspace apps: the micro apps an org's agents build into the dashboard, and the frames that run them. */
@@ -55,6 +60,23 @@ export function appRoutes(app: FastifyInstance, s: Services, tokens = new FrameT
   });
 
   /** A capability URL for one frame of the app (the frame itself never sees the session). */
+  app.post('/orgs/:orgId/apps/:app/rename', async (req) => svc().rename(oid(req), slugOf(req), body(req, renameBody).slug, OWNER));
+  app.post('/orgs/:orgId/apps/:app/notify', async (req) => svc().notify(oid(req), slugOf(req), body(req, noticeInput), OWNER));
+  app.put('/orgs/:orgId/apps/:app/badge', async (req) => ({ badge: svc().setBadge(oid(req), slugOf(req), body(req, badgeBody).badge) }));
+
+  // The notification feed (apps and Conductor push into it).
+  const notices = () => {
+    if (!s.notices) throw new ConductorError('unavailable', 'notifications are not available in this daemon');
+    return s.notices;
+  };
+  app.get('/orgs/:orgId/notifications', async (req) => {
+    const orgId = oid(req);
+    const q = query(req, noticesQ);
+    return { items: notices().list(orgId, { unread: q.unread === 'true', limit: q.limit, before: q.before }), unread: notices().unread(orgId) };
+  });
+  app.post('/orgs/:orgId/notifications/read', async (req) => ({ changed: notices().markRead(oid(req), body(req, readBody).ids) }));
+  app.post('/orgs/:orgId/notifications/clear', async (req) => ({ removed: notices().clear(oid(req)) }));
+
   app.get('/orgs/:orgId/apps/:app/tools', async (req) => svc().backendTools(oid(req), slugOf(req)));
   app.post('/orgs/:orgId/apps/:app/call', async (req) => {
     const b = body(req, callBody);
