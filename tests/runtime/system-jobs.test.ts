@@ -468,4 +468,27 @@ describe('review verdicts feed the learning loop (real work, memory and skills)'
     await r.fire('skilleval:skl_2');
     expect(r.skills.activate).toHaveBeenLastCalledWith('skl_2', expect.objectContaining({ kind: 'system' }), { selfEvaluated: false });
   });
+
+  it('a third-party import is accepted on its safety scan — no replay, even for a department skill — and its unreplayable updates go live too', async () => {
+    r = rig({ systemJobs: false });
+    k = r.k;
+    const notes: Array<DomainEvents['notification']> = [];
+    k.bus.on('notification', (n) => void notes.push(n));
+    const source = 'https://github.com/coreyhaines31/marketingskills';
+    r.skills.get.mockReturnValue({ id: 'skl_3', name: 'cold-email', scope: 'dept', status: 'draft', author: `agent:${r.ada.id}`, orgId: r.acme.id, source });
+    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_3', status: 'draft' });
+    await r.fire('skilleval:skl_3');
+    expect(r.skills.evaluate).not.toHaveBeenCalled();
+    expect(r.skills.activate).toHaveBeenLastCalledWith('skl_3', expect.objectContaining({ kind: 'system' }), { imported: true });
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.import_accepted' })[0]?.data).toMatchObject({ name: 'cold-email', verdict: 'imported', source });
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.held_for_evidence' })).toHaveLength(0);
+
+    // A copy promoted from a narrower scope is not an import: it goes through the replay as before.
+    r.skills.get.mockReturnValue({ id: 'skl_4', name: 'triage', scope: 'dept', status: 'draft', author: `agent:${r.ada.id}`, orgId: r.acme.id, source: 'promoted:skl_x' });
+    r.skills.evaluate.mockRejectedValueOnce(new Error('skill has no eval case and no originating issue to replay'));
+    k.bus.emit('skill.changed', { orgId: r.acme.id, skillId: 'skl_4', status: 'draft' });
+    await r.fire('skilleval:skl_4');
+    expect(k.audit.query({ orgId: r.acme.id, action: 'skill.held_for_evidence' })).toHaveLength(1);
+    expect(notes).toHaveLength(0);
+  });
 });

@@ -7,6 +7,7 @@ import { vacuumInto } from '../db/client.js';
 import type { Kernel } from '../contracts/kernel.js';
 import { blockedOnOwner } from '../work/owner-blocks.js';
 import { sweepStaleWork } from './stale-work.js';
+import { isImported } from '../skills/store.js';
 import { SYSTEM } from '../contracts/types.js';
 import type { Scheduler } from './scheduler.js';
 import { nextCron } from './scheduler.js';
@@ -242,16 +243,17 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     const newest = d.skills.history(skill.id)[0];
     return newest && newest.version > skill.version && !newest.eval ? newest.version : null;
   };
-  const settle = async (skill: { id: string; orgId: string | null; name: string }, candidate: number | null, verdict: 'won' | 'self_evaluated' | 'lost', why: string): Promise<void> => {
-    const data = { name: skill.name, candidateVersion: candidate, verdict, why };
+  const settle = async (skill: { id: string; orgId: string | null; name: string; source?: string | null }, candidate: number | null, verdict: 'won' | 'self_evaluated' | 'imported' | 'lost', why: string): Promise<void> => {
+    const data = { name: skill.name, candidateVersion: candidate, verdict, why, ...(verdict === 'imported' ? { source: skill.source } : {}) };
     if (verdict === 'lost') {
       // A draft that lost to "no skill" is deleted; a losing patch simply never replaces the live version.
       if (candidate === null) await d.skills.delete(skill.id, SYSTEM, `lost its evaluation (${why})`);
       k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.change_rejected', entityKind: 'skill', entityId: skill.id, data });
       return;
     }
-    await d.skills.activate(skill.id, SYSTEM, { selfEvaluated: verdict === 'self_evaluated' });
+    await d.skills.activate(skill.id, SYSTEM, verdict === 'imported' ? { imported: true } : { selfEvaluated: verdict === 'self_evaluated' });
     if (verdict === 'self_evaluated') k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.self_activated', entityKind: 'skill', entityId: skill.id, data });
+    if (verdict === 'imported') k.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.import_accepted', entityKind: 'skill', entityId: skill.id, data });
   };
   /**
    * A skill only its author loads may go live on the author's own evaluation (usage-based auto-revert
@@ -284,8 +286,14 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     const skill = d.skills.get(skillId);
     const candidate = pendingCandidate(skill);
     if (skill.status !== 'draft' && candidate === null) return;
+    // A third-party import is accepted on its safety scan (a blocked one is quarantined, never a draft):
+    // there is no issue to replay, and it is judged in use. Its later patches (upstream updates) are
+    // still replayed when they can be; when they cannot, they go live with usage-based auto-revert behind them.
+    const imported = isImported(skill);
+    if (imported && candidate === null) return settle(skill, null, 'imported', 'third-party import: accepted on the safety scan');
     const shared = skill.scope === 'dept' || skill.scope === 'org' || skill.scope === 'global';
-    const unverified = (why: string) => (shared ? holdShared(skill, candidate, why, tries) : settle(skill, candidate, 'self_evaluated', why));
+    const unverified = (why: string) =>
+      imported ? settle(skill, candidate, 'imported', why) : shared ? holdShared(skill, candidate, why, tries) : settle(skill, candidate, 'self_evaluated', why);
     let result: Awaited<ReturnType<typeof d.skills.evaluate>>;
     try {
       result = await d.skills.evaluate(skillId);
@@ -301,8 +309,8 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     try {
       const skill = d.skills.get(e.skillId);
       const candidate = pendingCandidate(skill);
-      // Agent-authored drafts with something to replay are auto-evaluated; so is every pending patch of a live skill.
-      if (candidate !== null || (skill.status === 'draft' && skill.author.startsWith('agent:'))) {
+      // Agent-authored drafts and imports are settled automatically; so is every pending patch of a live skill.
+      if (candidate !== null || (skill.status === 'draft' && (skill.author.startsWith('agent:') || isImported(skill)))) {
         const dedupeKey = candidate === null ? `skilleval:${e.skillId}` : `skilleval:${e.skillId}:v${candidate}`;
         scheduler.queue.enqueue({ kind: 'skill_eval', orgId: e.orgId, payload: { skillId: e.skillId }, dedupeKey, runAt: k.clock.now() + 5_000, maxAttempts: 1 });
       }

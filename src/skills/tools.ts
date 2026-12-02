@@ -8,7 +8,7 @@ import { resolveInside } from '../shared/paths.js';
 import { MAX_BODY_CHARS, MAX_DESCRIPTION_LEN, MAX_FILE_BYTES, MAX_NAME_LEN, listSkillFiles, oneLine, readSkillMd } from './format.js';
 import { manage, parseInput } from './authoring.js';
 import { effectiveByName, effectiveSkills } from './resolve.js';
-import type { SkillCtx } from './store.js';
+import { isImported, type SkillCtx } from './store.js';
 
 export const SKILLS_PROVIDER_ID = 'conductor-skills';
 const MAX_TRACKED_RUNS = 2000;
@@ -46,7 +46,11 @@ const TOOLS: ToolDef[] = [
       'Do NOT create a skill for a one-off task, a status note or a single fact or rule (use memory for those), and check list_skills first: improve an existing skill rather than adding a near-duplicate. ' +
       'create: right after you finish a complex task, fix a tricky error or find a workflow you will run again, when no skill covers it; name it after the workflow in 2-5 hyphenated words, never after a ticket or id. ' +
       'patch: only when you found a better strategy than the skill describes (it failed and you fixed it, a reviewer corrected the result, you did it in clearly fewer steps, or it missed a case) — compare with what you did before, and rewrite the procedure, not the wording. ' +
-      'delete: obsolete, or merged into another skill — it is removed for good. Changes are evaluated against the current version and go live automatically — no approval needed. Never put credentials in a skill.',
+      'delete: obsolete, or merged into another skill — it is removed for good. ' +
+      'Installing a third-party skill (a public repo, a marketplace): read it, then `create` it with its files and `source` set to where it came from (the repo URL); keep it in step with upstream through `patch`. ' +
+      'What happens next, with no approval needed: a skill you wrote is replayed against working without it and goes live unless it clearly does worse (a department or organization skill must win that replay). ' +
+      'An imported skill (with `source`) goes live as soon as the safety scan passes. Every live skill is then watched in use: one that makes the runs loading it clearly worse, or whose results reviewers keep correcting, is rolled back (or set aside, if it has no earlier version) and the owner is told. ' +
+      'You cannot activate a skill yourself; when one is held, say why. Never put credentials in a skill.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -63,6 +67,7 @@ const TOOLS: ToolDef[] = [
         },
         reason: { type: 'string', maxLength: 1000, description: 'Why this change is being made (recorded in the skill history).' },
         scope: { type: 'string', enum: ['agent', 'dept', 'org'], description: 'Whose skill. Default: your own. dept: department leads; org: leads.' },
+        source: { type: 'string', minLength: 3, maxLength: 500, description: 'create only: where a third-party skill came from (repo URL or marketplace page). Marks it an import: accepted on the safety scan instead of a replay.' },
       },
       required: ['action', 'name'],
       additionalProperties: false,
@@ -136,7 +141,11 @@ export function createToolProvider(ctx: SkillCtx): BuiltinToolProvider {
                 : skill.status === 'quarantined'
                 ? 'The static scan blocked this skill. Patch the flagged content out of it and it goes back through evaluation.'
                 : skill.status === 'draft'
-                  ? 'Saved as draft. It goes live automatically after its evaluation, unless it clearly does worse than working without it.'
+                  ? isImported(skill)
+                    ? 'Imported: the safety scan passed, so it goes live within a minute — no evaluation or approval needed. It is watched in use from then on.'
+                    : skill.scope === 'agent'
+                      ? 'Saved as draft. It goes live automatically after its evaluation, unless it clearly does worse than working without it.'
+                      : `Saved as draft. A ${skill.scope} skill goes live once its evaluation shows it helps; that needs something to replay (the issue it came from, or cases in evals/cases.json). If it cannot be replayed it stays a draft and the owner is asked.`
                   : undefined,
           });
         }

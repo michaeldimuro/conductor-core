@@ -53,6 +53,14 @@ export function authorOf(actor: Actor): string {
 
 export const authorAgentId = (author: string): string | null => (author.startsWith('agent:') ? author.slice('agent:'.length) : null);
 
+/**
+ * A third-party skill brought in from outside (a public repo, a marketplace), as opposed to one an
+ * agent wrote from its own work or a copy promoted from a narrower scope. Imports are accepted on
+ * the safety scan and judged by how they do in use, not by a replay: there is no issue they came
+ * from, and a reference skill's value rarely shows in one sandboxed task.
+ */
+export const isImported = (skill: Pick<Skill, 'source'>): boolean => !!skill.source && !skill.source.startsWith('promoted:');
+
 export class SkillStore {
   constructor(private readonly kernel: Kernel, private readonly deps: SkillDeps) {}
 

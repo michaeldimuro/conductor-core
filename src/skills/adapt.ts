@@ -1,13 +1,13 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { skillUsages, skills } from '../db/schema/index.js';
+import { runs, skillUsages, skills } from '../db/schema/index.js';
 import type { SkillService } from '../contracts/services.js';
 import type { Skill } from '../contracts/rows.js';
 import { SYSTEM } from '../contracts/types.js';
 import { errorMessage } from '../shared/errors.js';
 import { parseInput } from './authoring.js';
 import { restoreVersion } from './lifecycle.js';
-import { authorAgentId, type SkillCtx } from './store.js';
+import { authorAgentId, isImported, type SkillCtx } from './store.js';
 
 export const STALE_AFTER_MS = 60 * 24 * 60 * 60 * 1000;
 /** A draft that never went live (it lost its eval, or was never worth one) is retired after this. */
@@ -16,6 +16,10 @@ const MIN_USES = 5;
 const REGRESSION_POINTS = 20;
 const EDITED_WINDOW = 5;
 const EDITED_THRESHOLD = 3;
+/** How far back the baseline for a first version reaches: the same agents' runs that did not load it. */
+const BASELINE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/** Runs that are not work: chat turns and sandboxed eval replays. */
+const NON_WORK_TRIGGERS = ['chat', 'system'] as const;
 
 const usageSchema = z.object({
   orgId: z.string().min(1),
@@ -117,13 +121,95 @@ export async function recordUsage(ctx: SkillCtx, raw: Parameters<SkillService['r
   await revertRegressed(ctx, recorded, input.runId);
 }
 
-/** Re-check the regression rule for each skill; a regressed version is restored to the previous one. Returns reverted ids. */
+/** The same agents' graded work runs, over the baseline window, that did not load this skill. */
+function baselineStats(ctx: SkillCtx, skill: Skill): VersionStats {
+  const { db, clock } = ctx.kernel;
+  const agents = db.selectDistinct({ agentId: skillUsages.agentId }).from(skillUsages).where(eq(skillUsages.skillId, skill.id)).all().map((r) => r.agentId);
+  if (agents.length === 0) return { graded: 0, successes: 0 };
+  const loaded = db.select({ runId: skillUsages.runId }).from(skillUsages).where(eq(skillUsages.skillId, skill.id));
+  const row = db
+    .select({
+      graded: sql<number>`count(*)`,
+      successes: sql<number>`sum(case when json_extract(${runs.grade}, '$.success') = 1 then 1 else 0 end)`,
+    })
+    .from(runs)
+    .where(and(
+      inArray(runs.agentId, agents), isNotNull(runs.grade), gte(runs.createdAt, clock.now() - BASELINE_WINDOW_MS),
+      notInArray(runs.trigger, [...NON_WORK_TRIGGERS]), notInArray(runs.id, loaded),
+      ...(skill.orgId ? [eq(runs.orgId, skill.orgId)] : []),
+    ))
+    .get();
+  return { graded: Number(row?.graded ?? 0), successes: Number(row?.successes ?? 0) };
+}
+
+/**
+ * The rule for a skill with no earlier version to fall back to (a first version: new imports, new
+ * agent-written skills). It is held to the same agents' own work without it:
+ *  - ≥ 5 graded uses and a success rate ≥ 20 points below their runs that did not load it
+ *    (over the last 30 days, with ≥ 5 such runs), or
+ *  - ≥ 3 of its last 5 uses had their output edited by a human.
+ */
+export function firstVersionRegression(ctx: SkillCtx, skill: Skill): { reason: string; data: Record<string, unknown> } | null {
+  if (skill.version !== 1 || skill.status !== 'active') return null;
+  const cur = versionStats(ctx, skill.id).get(1);
+  if (cur && cur.graded >= MIN_USES) {
+    const base = baselineStats(ctx, skill);
+    if (base.graded >= MIN_USES) {
+      const drop = pct(base) - pct(cur);
+      if (drop >= REGRESSION_POINTS) return { reason: 'below_baseline', data: { currentRate: pct(cur), baselineRate: pct(base), uses: cur.graded, baselineRuns: base.graded } };
+    }
+  }
+  const recent = ctx.kernel.db
+    .select({ humanEdited: skillUsages.humanEdited })
+    .from(skillUsages)
+    .where(and(eq(skillUsages.skillId, skill.id), eq(skillUsages.version, 1)))
+    .orderBy(desc(skillUsages.id))
+    .limit(EDITED_WINDOW)
+    .all();
+  const edited = recent.filter((r) => r.humanEdited).length;
+  if (edited >= EDITED_THRESHOLD) return { reason: 'human_edited_outcomes', data: { edited, window: recent.length } };
+  return null;
+}
+
+const SET_ASIDE_WHY: Record<string, string> = {
+  below_baseline: 'runs that loaded it did clearly worse than the same agents\' work without it',
+  human_edited_outcomes: 'reviewers kept correcting the results of runs that loaded it',
+};
+
+/** A first version that regressed has nothing to revert to: it is set aside (quarantined) and the owner is told. */
+function setAside(ctx: SkillCtx, skill: Skill, hit: { reason: string; data: Record<string, unknown> }, runId: string): void {
+  const { kernel } = ctx;
+  ctx.writer.changeStatus(skill, 'quarantined', SYSTEM, hit.reason, hit.data);
+  kernel.audit.record({ orgId: skill.orgId, actor: SYSTEM, action: 'skill.set_aside', entityKind: 'skill', entityId: skill.id, runId, data: { name: skill.name, scope: skill.scope, source: skill.source, reason: hit.reason, ...hit.data } });
+  kernel.bus.emit('notification', {
+    orgId: skill.orgId,
+    kind: 'skill',
+    title: `Skill set aside: ${skill.name}`,
+    body: `The ${skill.scope} skill "${skill.name}"${isImported(skill) ? ` (imported from ${skill.source})` : ''} was taken out of use: ${SET_ASIDE_WHY[hit.reason] ?? hit.reason}. Patching it puts it back; you can also re-activate it from the Skills page.`,
+    data: { skillId: skill.id, reason: hit.reason, ...hit.data },
+  });
+}
+
+/**
+ * Re-check the regression rules for each skill: a regressed version is restored to the previous one,
+ * and a regressed first version is set aside. Returns the ids taken out of use.
+ */
 async function revertRegressed(ctx: SkillCtx, skillIds: string[], runId: string): Promise<string[]> {
   const { kernel } = ctx;
   const reverted: string[] = [];
   for (const skillId of skillIds) {
     await ctx.git.exclusive(async () => {
       const skill = ctx.store.get(skillId);
+      const first = firstVersionRegression(ctx, skill);
+      if (first) {
+        try {
+          setAside(ctx, skill, first, runId);
+          reverted.push(skillId);
+        } catch (e) {
+          kernel.log.error({ skillId, err: errorMessage(e) }, 'could not set aside a regressed skill');
+        }
+        return;
+      }
       const hit = regression(ctx, skill);
       if (!hit) return;
       try {

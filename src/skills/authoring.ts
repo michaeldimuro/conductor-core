@@ -23,6 +23,8 @@ const manageSchema = z.object({
   reason: z.string().max(1000).optional(),
   /** Whose skill: the agent's own (default), its department's (department lead) or the organization's (a lead). */
   scope: z.enum(['agent', 'dept', 'org']).optional(),
+  /** create: where a third-party skill came from (repo URL, marketplace page). Marks it an import. */
+  source: z.string().trim().min(3).max(500).optional(),
 }).strict();
 
 const upsertSchema = z.object({
@@ -96,9 +98,13 @@ export async function manage(ctx: SkillCtx, caller: Parameters<SkillService['man
         change: 'create',
         message: input.reason ?? `create skill ${name}`,
         decideStatus: agentWriteStatus,
-        create: { createdRunId: caller.runId ?? null, originIssueId: caller.issueId ?? null },
+        // An import is recorded with its source but not hash-pinned: the agent keeps it in step with
+        // upstream through ordinary patches (candidate versions judged in use).
+        create: { createdRunId: caller.runId ?? null, originIssueId: input.source ? null : (caller.issueId ?? null), source: input.source ?? null },
+        ...(input.source ? { extraAudit: { source: input.source } } : {}),
       });
     }
+    if (input.source !== undefined) throw invalid('`source` is only for create (where an imported skill came from)');
 
     if (!existing || existing.orgId !== caller.orgId) throw notFound('skill', name);
 

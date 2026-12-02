@@ -18,6 +18,7 @@ export { scanFiles, scanSkillDir, hasBlockingFinding, type ScanFinding } from '.
 export { parseSkillMd, renderSkillMd, hashSkillDir } from './format.js';
 export { SKILLS_GITIGNORE } from './git.js';
 export { SKILLS_PROVIDER_ID } from './tools.js';
+export { isImported } from './store.js';
 export { EVAL_CASE_FILES } from './eval-cases.js';
 
 export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordReview' | 'evalCases' | 'addEvalCase' | 'removeEvalCase' | 'consolidate'>> & {

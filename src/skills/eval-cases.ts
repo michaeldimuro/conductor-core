@@ -14,8 +14,13 @@ import type { SkillCtx } from './store.js';
 /**
  * Explicit eval cases shipped with a skill: `evals/cases.json` (or `.yaml` / `.yml`) in the skill folder.
  * A list (or `{ cases: [...] }`) of `{ prompt, criteria?, expect?: { contains?, notContains?, regex?, files? } }`.
+ *
+ * Failing those, `evals/evals.json` — the format many published skills ship (`{ skill_name, evals: [{ id,
+ * prompt, expected_output, assertions?, files? }] }`) — so an imported skill's own upstream evals can be run.
+ * Its expected output and assertions become the judge's criteria.
  */
-export const EVAL_CASE_FILES = ['evals/cases.json', 'evals/cases.yaml', 'evals/cases.yml'] as const;
+export const EVAL_CASE_FILES = ['evals/cases.json', 'evals/cases.yaml', 'evals/cases.yml', 'evals/evals.json'] as const;
+const UPSTREAM_EVAL_FILE = 'evals/evals.json';
 const MAX_FOLDER_CASES = 20;
 /** Issue replays kept per skill (each case costs two sandbox runs per evaluation). */
 const MAX_ISSUE_CASES = 3;
@@ -30,6 +35,22 @@ const caseSchema = z.object({
   expect: expectSchema.optional(),
 });
 const fileSchema = z.union([z.array(caseSchema), z.object({ cases: z.array(caseSchema) }).transform((v) => v.cases)]);
+const CRITERIA_MAX = 4000;
+/** One upstream eval: the expected output and its assertions are what the judge checks the answer against. */
+const upstreamCaseSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(20_000),
+    expected_output: z.string().optional(),
+    assertions: z.array(z.string()).optional(),
+  })
+  .transform((e): z.infer<typeof caseSchema> => {
+    const checks = (e.assertions ?? []).map((a) => a.trim()).filter(Boolean);
+    const criteria = [e.expected_output?.trim() ?? '', checks.length > 0 ? `The answer must:\n${checks.map((a) => `- ${a}`).join('\n')}` : '']
+      .filter(Boolean)
+      .join('\n\n');
+    return { prompt: e.prompt, ...(criteria ? { criteria: criteria.length > CRITERIA_MAX ? `${criteria.slice(0, CRITERIA_MAX - 1)}…` : criteria } : {}) };
+  });
+const upstreamFileSchema = z.object({ evals: z.array(upstreamCaseSchema) }).transform((v) => v.evals);
 export const addCaseSchema = caseSchema.extend({ issueId: z.string().min(1).nullable().optional() }).strict();
 
 const hasExpectations = (e: EvalExpectations | undefined): e is EvalExpectations => !!e && Object.values(e).some((v) => Array.isArray(v) && v.length > 0);
@@ -75,7 +96,8 @@ export function readFolderCases(dir: string): { cases: Array<z.infer<typeof case
   const file = EVAL_CASE_FILES.map((f) => join(dir, f)).find((f) => existsSync(f));
   if (!file) return { cases: [] };
   try {
-    const parsed = fileSchema.safeParse(parseYaml(readFileSync(file, 'utf8')));
+    const schema = file.endsWith(UPSTREAM_EVAL_FILE) ? upstreamFileSchema : fileSchema;
+    const parsed = schema.safeParse(parseYaml(readFileSync(file, 'utf8')));
     if (!parsed.success) return { cases: [], error: parsed.error.issues.map((i) => `${i.path.join('.') || 'file'}: ${i.message}`).join('; ') };
     return { cases: parsed.data.slice(0, MAX_FOLDER_CASES) };
   } catch (e) {

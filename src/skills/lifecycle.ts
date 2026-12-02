@@ -6,7 +6,7 @@ import { conflict, forbidden, invalid, notFound } from '../shared/errors.js';
 import { hashSkillDir, listSkillFiles, readSkillMd } from './format.js';
 import { hasBlockingFinding, scanSkillDir } from './scan.js';
 import { agentWriteStatus, humanWriteStatus } from './writer.js';
-import { authorAgentId, policyDenied, type SkillCtx, type SkillStatus } from './store.js';
+import { authorAgentId, isImported, policyDenied, type SkillCtx, type SkillStatus } from './store.js';
 
 export function readSkill(ctx: SkillCtx, skillId: string): { skill: Skill; body: string; files: string[] } {
   const skill = ctx.store.get(skillId);
@@ -83,15 +83,20 @@ export function driftOf(skill: Skill): { reason: 'content_drift' | 'pinned_hash_
  *    past runs, the skills it had, what it did differently that worked). When the sandboxed replay
  *    could not run or could not decide, that evaluation stands and the skill goes live; only a
  *    replay that clearly lost keeps it out. Usage-based auto-revert is the safety net.
+ *  - `imported`: a third-party skill (`isImported`) is accepted on its scan and hash; no eval is required
+ *    (a clear eval loss still blocks it). It is judged in use instead.
  *  - `force` (humans only) skips the scan and the eval entirely.
  * A quarantined skill is released by patching the flagged content out (or by force).
  * Callers must hold `git.exclusive`.
  */
-export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Actor, opts: { force?: boolean; selfEvaluated?: boolean } = {}): Promise<Skill> {
+export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Actor, opts: { force?: boolean; selfEvaluated?: boolean; imported?: boolean } = {}): Promise<Skill> {
   let skill = ctx.store.get(skillId);
   ctx.store.assertCanEdit(skill, actor);
   const force = opts.force === true;
-  const selfEvaluated = opts.selfEvaluated === true;
+  // An import is accepted on its scan (and hash) alone; the replay gate is for skills agents write.
+  const imported = opts.imported === true && isImported(skill);
+  if (opts.imported === true && !imported) throw policyDenied('only an imported skill (one with a source) is accepted without an evaluation', { skillId });
+  const selfEvaluated = opts.selfEvaluated === true || imported;
   if (force && actor.kind !== 'human') throw forbidden('only a human can force-activate a skill');
   if (skill.status === 'active') {
     // Nothing to do — unless a patch is waiting: then this activates the candidate version.
@@ -149,7 +154,8 @@ export async function activateLocked(ctx: SkillCtx, skillId: string, actor: Acto
       if (ev.needsReview) throw policyDenied('skill evaluation was inconclusive', { skillId, score: ev.score, needsReview: true });
     }
   }
-  const reason = force ? 'force_activated' : selfEvaluated && !ctx.store.version(skill.id, skill.version)?.eval?.passed ? 'self_evaluated' : 'activated';
+  const passed = ctx.store.version(skill.id, skill.version)?.eval?.passed === true;
+  const reason = force ? 'force_activated' : imported && !passed ? 'import_accepted' : selfEvaluated && !passed ? 'self_evaluated' : 'activated';
   return ctx.writer.changeStatus(skill, 'active', actor, reason, { forced: force });
 }
 

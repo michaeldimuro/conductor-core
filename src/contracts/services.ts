@@ -128,6 +128,8 @@ export interface SkillManageInput {
   reason?: string;
   /** agent (default) | dept (department lead) | org (a lead). */
   scope?: 'agent' | 'dept' | 'org';
+  /** create: where a third-party skill came from (repo URL). Marks it an import. */
+  source?: string;
 }
 
 export interface SkillService {
@@ -154,7 +156,8 @@ export interface SkillService {
    * draft → active (after scan + eval gate). `selfEvaluated`: the agent's own evaluation stands when
    * the replay could not run or decide (a clear loss still blocks). `force` lets the owner skip the eval.
    */
-  activate(skillId: string, actor: Actor, opts?: { force?: boolean; selfEvaluated?: boolean }): Promise<Skill>;
+  /** `imported`: accept a third-party skill on its scan alone (see `isImported`). */
+  activate(skillId: string, actor: Actor, opts?: { force?: boolean; selfEvaluated?: boolean; imported?: boolean }): Promise<Skill>;
   /** Promote to a wider scope. dept/org: the owning agent or its lead, directly; global: the owner. */
   promote(skillId: string, toScope: Scope, actor: Actor): Promise<{ skill?: Skill; approval?: Approval }>;
   setStatus(skillId: string, status: Skill['status'], actor: Actor): Promise<Skill>;
