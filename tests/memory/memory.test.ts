@@ -73,7 +73,7 @@ describe('memory: storage, retrieval, write path', () => {
     expect(m.author).toBe('owner');
   });
 
-  it('merges near-duplicates: keeps the richer text, max confidence/importance, bumps use', async () => {
+  it('merges near-duplicates: keeps the richer text, reinforces confidence, max importance, bumps use and confirmations', async () => {
     const a = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'lesson', content: 'Check for open duplicates before filing SEO issues', confidence: 0.6, importance: 0.4 }, OWNER);
     const b = await mem.write(
       org.id,
@@ -82,9 +82,10 @@ describe('memory: storage, retrieval, write path', () => {
     );
     expect(b.id).toBe(a.id);
     expect(b.content).toMatch(/always\.$/);
-    expect(b.confidence).toBe(0.9);
+    expect(b.confidence).toBeCloseTo(0.93, 5); // max(0.6, 0.9) + the restatement boost
     expect(b.importance).toBe(0.8);
     expect(b.useCount).toBe(1);
+    expect(b.confirmCount).toBe(1);
     expect(mem.list(org.id, { kind: 'lesson' })).toHaveLength(1);
     // Same text in a different scope or kind is a different memory.
     const other = await mem.write(org.id, { scope: 'org', scopeId: org.id, kind: 'lesson', content: 'Check for open duplicates before filing SEO issues' }, OWNER);

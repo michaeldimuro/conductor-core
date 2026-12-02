@@ -217,7 +217,7 @@ export class RunExecutor {
           ? EMPTY_RECALL
           : await this.d.memory
               // A planning run recalls by the goal, so lessons learned from accepted work shape the next plan.
-              .recall(org.id, agent.id, { title: (issue ?? reviewing)?.title ?? planGoal?.title ?? req.recallHint ?? req.prompt ?? agent.goal, body: (issue ?? reviewing)?.body ?? planGoal?.description ?? '', taskType: (issue ?? reviewing)?.taskType ?? null })
+              .recall(org.id, agent.id, { title: (issue ?? reviewing)?.title ?? planGoal?.title ?? req.recallHint ?? req.prompt ?? agent.goal, body: (issue ?? reviewing)?.body ?? planGoal?.description ?? '', taskType: (issue ?? reviewing)?.taskType ?? null }, { runId: run.id })
               .catch((err) => {
                 this.k.log.warn({ err, runId: run.id }, 'memory recall failed; continuing without it');
                 return EMPTY_RECALL;

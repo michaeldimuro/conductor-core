@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const MEMORY_KINDS = ['profile', 'owner_model', 'procedural', 'semantic', 'episodic', 'lesson'] as const;
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
@@ -37,7 +37,10 @@ export const memories = sqliteTable(
     /** Id of this memory in an optional external backend (Honcho, Mem0, Zep, Supermemory). */
     externalRef: text('external_ref'),
     pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    /** Times this memory was retrieved into a run or a search (relevance, not proof it helped). */
     useCount: integer('use_count').notNull().default(0),
+    /** Independent confirmations: restated by a later run, or relied on in a run that succeeded. */
+    confirmCount: integer('confirm_count').notNull().default(0),
     lastUsedAt: integer('last_used_at'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
@@ -46,6 +49,37 @@ export const memories = sqliteTable(
     index('memory_scope_idx').on(t.orgId, t.scope, t.scopeId, t.status),
     index('memory_kind_idx').on(t.orgId, t.kind, t.status),
     index('memory_entity_idx').on(t.orgId, t.entity),
+  ],
+);
+
+export const MEMORY_USE_VIA = ['recall', 'search'] as const;
+export const MEMORY_USE_OUTCOMES = ['success', 'corrected', 'failed', 'none'] as const;
+export type MemoryUseOutcome = (typeof MEMORY_USE_OUTCOMES)[number];
+
+/**
+ * Which memories a run saw (recalled into its prompt, or returned by its own search), and the
+ * confidence change its outcome applied to each. Storing the applied change makes outcome feedback
+ * idempotent and reversible: a later review re-grade swaps the old change for the new one.
+ */
+export const memoryUses = sqliteTable(
+  'memory_uses',
+  {
+    rowid: integer('rowid').primaryKey({ autoIncrement: true }),
+    orgId: text('org_id').notNull(),
+    runId: text('run_id').notNull(),
+    memoryId: text('memory_id').notNull(),
+    via: text('via', { enum: MEMORY_USE_VIA }).notNull(),
+    /** Outcome last applied (null until the run is graded). */
+    outcome: text('outcome', { enum: MEMORY_USE_OUTCOMES }),
+    /** Confidence change last applied (after clamping), so it can be reversed exactly. */
+    appliedDelta: real('applied_delta').notNull().default(0),
+    /** 1 when this use counted as a confirmation. */
+    appliedConfirm: integer('applied_confirm').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('memory_uses_run_memory').on(t.runId, t.memoryId),
+    index('memory_uses_memory_idx').on(t.memoryId),
   ],
 );
 

@@ -85,6 +85,20 @@
       "when": 1795962999246,
       "tag": "0011_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796184721301,
+      "tag": "0012_memory_outcomes",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796185215858,
+      "tag": "0013_recalibrate_confidence",
+      "breakpoints": true
     }
   ]
 }

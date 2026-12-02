@@ -312,11 +312,15 @@ describe('learning loop (offline utility model)', () => {
       await expect(mem.consolidate(org2.id, ada.id)).rejects.toMatchObject({ code: 'not_found' });
     });
 
-    it('shares a lesson an agent keeps relying on with its department, once', async () => {
+    it('shares a lesson an agent keeps relying on successfully with its department, once — being retrieved is not enough', async () => {
       const bo = seedAgent(k, org.id, dept.id, 'Bo');
       const lesson = await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'lesson', content: 'Sellers on Marketplace ignore offers below 60% of ask; open at 70%.', confidence: 0.8 }, OWNER);
       await mem.write(org.id, { scope: 'agent', scopeId: ada.id, kind: 'lesson', content: 'A one-time hunch about pricing.', confidence: 0.8 }, OWNER);
-      k.sqlite.prepare('update memories set use_count = 3 where id = ?').run(lesson.id);
+      // Retrieved often but never borne out: not shared.
+      k.sqlite.prepare('update memories set use_count = 9 where id = ?').run(lesson.id);
+      expect((await mem.consolidate(org.id, ada.id)).sharedLessons).toBe(0);
+      k.sqlite.prepare('update memories set confirm_count = 2 where id = ?').run(lesson.id);
+      k.clock.advance(DAY);
       const r = await mem.consolidate(org.id, ada.id);
       expect(r.sharedLessons).toBe(1);
       const forBo = await mem.search(org.id, { agentId: bo.id, text: 'Marketplace offers below ask', kinds: ['lesson'] });

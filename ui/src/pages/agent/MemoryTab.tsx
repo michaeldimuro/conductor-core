@@ -65,7 +65,7 @@ function MemoryItem({ memory, score, onEdit }: { memory: Memory; score?: number;
         {memory.pinned ? <Chip tone="info">Pinned</Chip> : null}
         <span>importance {pct(memory.importance)}, confidence {pct(memory.confidence)}</span>
         {score !== undefined ? <span>match {score.toFixed(2)}</span> : null}
-        <span title={dateTime(memory.createdAt)}>by {memory.author}, {ago(memory.createdAt)}, used {memory.useCount} times</span>
+        <span title={dateTime(memory.createdAt)}>by {memory.author}, {ago(memory.createdAt)}, used {memory.useCount} times{memory.confirmCount ? `, confirmed ${memory.confirmCount} times` : ''}</span>
         {memory.sourceRunId ? <Link to={`${base}/runs/${memory.sourceRunId}`}>Source run</Link> : null}
       </p>
       <div className="row row-tight">

@@ -16,7 +16,7 @@ function showMemory(ctx: Ctx, m: Memory): void {
   ctx.fields([
     ['id', m.id], ['kind', m.kind], ['scope', `${m.scope} (${m.scopeId})`], ['status', m.status], ['pinned', m.pinned ? 'yes' : null],
     ['importance', m.importance.toFixed(2)], ['confidence', m.confidence.toFixed(2)], ['entity', m.entity], ['task type', m.taskType],
-    ['author', m.author], ['source run', m.sourceRunId], ['used', `${m.useCount} times`], ['superseded by', m.supersededBy],
+    ['author', m.author], ['source run', m.sourceRunId], ['used', `${m.useCount} times`], ['confirmed', `${m.confirmCount} times`], ['superseded by', m.supersededBy],
     ['updated', ago(m.updatedAt, ctx.deps.now())],
   ]);
   ctx.lines(['', m.content.trimEnd()]);

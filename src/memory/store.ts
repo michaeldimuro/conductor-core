@@ -9,12 +9,20 @@ import { errorMessage, invalid, notFound } from '../shared/errors.js';
 import { newId } from '../shared/ids.js';
 import { externalRefKey, externalScopeKey, resolveBackend } from './external.js';
 import { heuristicConflict, mergeable } from './heuristics.js';
+import { shift } from './outcomes.js';
 import { deleteSetting, getSetting, setSetting, type MemoryIndex } from './indexes.js';
 import {
   blendSimilarity, byScore, CONFLICT_MIN_SIMILARITY, IDENTICAL_THRESHOLD, MERGE_THRESHOLD, scoreMemory, SIMILARITY_FLOOR,
 } from './ranking.js';
 import { ftsQuery, normalizeEntity } from './text.js';
 import { tag } from './transcript.js';
+
+/** Confidence a restatement by another run adds. */
+export const RESTATE_BOOST = 0.03;
+/** A contradicted memory held at least this much more firmly than the contradiction is weakened, not replaced. */
+export const FIRMER_BY = 0.2;
+/** How much such a contradiction weakens it. */
+export const CONTRADICTION_PENALTY = 0.15;
 
 const unit = z.number().min(0).max(1);
 /** Statuses a caller can set or filter by. ('review' only exists on rows from before agents owned their memory.) */
@@ -170,19 +178,23 @@ export class MemoryStore {
       .sort((a, b) => b.sim - a.sim);
 
     const mergeInto = async (target: Memory): Promise<Memory> => {
+      const incomingRun = p.sourceRunId ?? actor.runId ?? null;
+      const independent = !(incomingRun !== null && target.sourceRunId === incomingRun);
       const content = p.content.length > target.content.length ? p.content : target.content;
       // A legacy review-queue row that is learned again simply becomes live.
       const promoted = target.status === 'review';
       db.update(memories)
         .set({
           content,
-          confidence: Math.max(target.confidence, confidence),
+          // Learned again: reinforced. A run restating its own memory is not independent evidence.
+          confidence: independent ? shift(Math.max(target.confidence, confidence), RESTATE_BOOST) : Math.max(target.confidence, confidence),
           importance: Math.max(target.importance, importance),
           taskType: target.taskType ?? p.taskType ?? null,
           sourceRunId: target.sourceRunId ?? p.sourceRunId ?? null,
           pinned: target.pinned || (p.pinned ?? false),
           status: promoted ? 'active' : target.status,
           useCount: target.useCount + 1,
+          confirmCount: target.confirmCount + (independent ? 1 : 0),
           lastUsedAt: now,
           updatedAt: now,
         })
@@ -198,17 +210,21 @@ export class MemoryStore {
     const identical = p.kind === 'episodic' ? undefined : ranked.find((x) => x.sim >= IDENTICAL_THRESHOLD && mergeable(x.m.content, p.content));
     if (identical) return mergeInto(identical.m);
 
-    // 2. A conflicting fact about the same entity → the new memory supersedes the old one.
+    // 2. A conflicting fact about the same entity → the new memory supersedes the old one, unless the
+    //    old one is held clearly more firmly: then both stay, the old one weakened, and later evidence decides.
     const superseded: Memory[] = [];
+    const weakened: Memory[] = [];
     const factKind = p.kind === 'semantic' || p.kind === 'owner_model';
     if (factKind && (entity !== null || p.kind === 'owner_model')) {
       for (const x of ranked.filter((r) => r.m.status === 'active' && r.sim >= CONFLICT_MIN_SIMILARITY).slice(0, 3)) {
-        if (await this.conflicts(orgId, x.m.content, p.content, entity)) superseded.push(x.m);
+        if (!(await this.conflicts(orgId, x.m.content, p.content, entity))) continue;
+        if (x.m.pinned || x.m.confidence - confidence >= FIRMER_BY) weakened.push(x.m);
+        else superseded.push(x.m);
       }
     }
 
     // 3. Near-duplicate (very high similarity, same scope + kind) that does not contradict → merge.
-    if (superseded.length === 0 && p.kind !== 'episodic') {
+    if (superseded.length === 0 && weakened.length === 0 && p.kind !== 'episodic') {
       const near = ranked.find((x) => x.sim >= MERGE_THRESHOLD && mergeable(x.m.content, p.content));
       if (near) return mergeInto(near.m);
     }
@@ -228,9 +244,16 @@ export class MemoryStore {
       for (const old of superseded) {
         db.update(memories).set({ status: 'superseded', supersededBy: id, updatedAt: now }).where(eq(memories.rowid, old.rowid)).run();
       }
+      for (const old of weakened) {
+        if (old.pinned) continue;
+        db.update(memories).set({ confidence: shift(old.confidence, -CONTRADICTION_PENALTY), updatedAt: now }).where(eq(memories.rowid, old.rowid)).run();
+      }
       return row;
     })();
 
+    for (const old of weakened) {
+      if (!old.pinned) this.kernel.audit.record({ orgId, actor, action: 'memory.updated', entityKind: 'memory', entityId: old.id, data: { contradictedBy: id, confidenceLowered: CONTRADICTION_PENALTY } });
+    }
     for (const old of superseded) this.kernel.audit.record({ orgId, actor, action: 'memory.updated', entityKind: 'memory', entityId: old.id, data: { status: 'superseded', supersededBy: id } });
     this.announce(orgId, inserted, actor, 'memory.written', { kind: inserted.kind, scope: inserted.scope, status, supersedes: superseded.map((s) => s.id) });
     await this.mirror(orgId, inserted);

@@ -95,3 +95,40 @@ describe('agent groups for the sidebar', () => {
     expect(flat(eng.roots).sort()).toEqual(['dev1', 'dev2', 'eng-lead', 'loop1', 'loop2']);
   });
 });
+
+describe('learning from chat', () => {
+  let h: Harness;
+  afterEach(() => h.dispose());
+    const reflected = () => h.memory.reflect.mock.calls.map((c) => c[2] as Record<string, unknown>);
+
+    it('a short turn that corrects the agent is reflected on, with the operator\'s words; a short question is not', async () => {
+      h = await createHarness();
+      await h.runtime.chat(h.acme.id, h.ada.id, 'what is the plan?', { history: true });
+      await h.drain();
+      expect(h.memory.reflect).not.toHaveBeenCalled();
+
+      const turn = await h.runtime.chat(h.acme.id, h.ada.id, 'No, put the photos in the card itself.', { history: true });
+      await h.drain();
+      expect(h.memory.reflect).toHaveBeenCalledTimes(1);
+      expect(h.memory.reflect.mock.calls[0]![1]).toBe(turn.runId);
+      expect(reflected()[0]).toMatchObject({ operatorMessage: 'No, put the photos in the card itself.', correction: true });
+    });
+
+    it('messaging gateways count as the operator; system-built handoffs (voice) never do', async () => {
+      h = await createHarness();
+      await h.runtime.chat(h.acme.id, h.ada.id, 'Stop using the sandbox for builds.');
+      await h.drain();
+      expect(reflected()).toEqual([expect.objectContaining({ correction: true })]);
+      await h.runtime.chat(h.acme.id, h.ada.id, 'Meeting handoff. Stop using the sandbox for builds.', { history: false });
+      await h.drain();
+      expect(h.memory.reflect).toHaveBeenCalledTimes(1);
+    });
+
+    it('a chat run that did real work is still reflected on, correction or not', async () => {
+      h = await createHarness();
+      h.script = () => ({ finalText: 'done', steps: 6 });
+      await h.runtime.chat(h.acme.id, h.ada.id, 'Export the payouts report.', { history: true });
+      await h.drain();
+      expect(reflected()).toEqual([expect.objectContaining({ operatorMessage: 'Export the payouts report.', correction: false })]);
+    });
+  });

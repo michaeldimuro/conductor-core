@@ -8,7 +8,7 @@ import { slugify } from '../shared/ids.js';
 import { estimateTokens } from '../shared/util.js';
 import { cosine } from './embedder.js';
 import { mergeable } from './heuristics.js';
-import { PROFILE_TOKEN_BUDGET } from './ranking.js';
+import { PROFILE_TOKEN_BUDGET, RECALL_MIN_CONFIDENCE } from './ranking.js';
 import { roleCard, type Recall } from './recall.js';
 import { curateSkill, type SkillDeps } from './skill-curator.js';
 import type { MemoryStore } from './store.js';
@@ -28,6 +28,18 @@ const MIN_DOC_BUDGET = 400;
 /** A lesson an agent has relearned or relied on this often is shared with its department. */
 export const SHARE_LESSON_RECURRENCE = 2;
 const SHARE_MIN_CONFIDENCE = 0.6;
+
+/** After this long unused, a memory also slowly loses confidence (CLv2: "not observed for a long time")… */
+export const CONFIDENCE_IDLE_AFTER_MS = 90 * DAY;
+export const CONFIDENCE_IDLE_FACTOR = 0.98;
+/** …but disuse alone never pushes it out of recall: only evidence against it does. */
+export const CONFIDENCE_IDLE_FLOOR = RECALL_MIN_CONFIDENCE;
+
+/**
+ * How many times a memory has been borne out: itself plus each independent confirmation
+ * (restated by another run, or relied on in a run that succeeded). Being retrieved is not evidence.
+ */
+const evidence = (m: Memory): number => 1 + m.confirmCount;
 
 const DREAM: Actor = { kind: 'system', id: 'dream' };
 const DEDUPE_KINDS: Memory['kind'][] = ['procedural', 'semantic', 'lesson', 'episodic'];
@@ -56,7 +68,7 @@ export class Consolidator {
   }
 
   /**
-   * Lessons one agent keeps relearning or relying on are copied to its department, so teammates get
+   * Lessons one agent keeps relearning or relying on successfully are copied to its department, so teammates get
    * them in recall without making the same mistake first. The department write path merges a lesson
    * that is already shared, so sharing again only reinforces it.
    */
@@ -64,7 +76,7 @@ export class Consolidator {
     if (!deptId) return 0;
     let shared = 0;
     for (const m of this.recall.inScope(orgId, 'agent', agentId, ['lesson'])) {
-      const recurrence = Math.max(m.useCount, clusterSize.get(m.id) ?? 1);
+      const recurrence = Math.max(evidence(m), clusterSize.get(m.id) ?? 1);
       if (recurrence < SHARE_LESSON_RECURRENCE || m.confidence < SHARE_MIN_CONFIDENCE) continue;
       try {
         await this.store.write(orgId, {
@@ -110,6 +122,8 @@ export class Consolidator {
               confidence: Math.max(keep.confidence, ...dupes.map((d) => d.confidence)),
               importance: Math.max(keep.importance, ...dupes.map((d) => d.importance)),
               useCount: keep.useCount + dupes.reduce((s, d) => s + d.useCount, 0),
+              // Each collapsed duplicate was the same thing learned again.
+              confirmCount: keep.confirmCount + dupes.reduce((s, d) => s + d.confirmCount + 1, 0),
               lastUsedAt: Math.max(keep.lastUsedAt ?? 0, ...dupes.map((d) => d.lastUsedAt ?? 0)) || null,
               taskType: keep.taskType ?? dupes.find((d) => d.taskType)?.taskType ?? null,
               updatedAt: now,
@@ -129,7 +143,7 @@ export class Consolidator {
   }
 
   /**
-   * Recurring procedural memories (used ≥ 3 times or restated ≥ 3 times) go to the skill curator,
+   * Recurring procedural memories (borne out ≥ 3 times: restated, or relied on in successful runs) go to the skill curator,
    * which turns one into a skill only when it is a real multi-step procedure for a recurring kind of
    * task — or folds it into the skill that already covers it. A one-line rule stays a memory.
    */
@@ -139,7 +153,7 @@ export class Consolidator {
     let promoted = 0;
     const seen = new Set<string>();
     for (const m of this.recall.inScope(orgId, 'agent', agentId, ['procedural'])) {
-      const recurrence = Math.max(m.useCount, clusterSize.get(m.id) ?? 1);
+      const recurrence = Math.max(evidence(m), clusterSize.get(m.id) ?? 1);
       // Without a task type there is no "kind of work" to name the procedure after.
       if (recurrence < PROMOTE_THRESHOLD || !m.taskType) continue;
       const key = slugify(m.taskType);
@@ -165,8 +179,9 @@ export class Consolidator {
   }
 
   /**
-   * Idle memories lose importance so fresher, more useful ones rank first — but an agent remembers
-   * everything: nothing is ever forgotten by disuse. Pinned and always-on kinds are exempt.
+   * Idle memories lose importance so fresher, more useful ones rank first, and after a long idle spell
+   * a little confidence too — but an agent remembers everything: nothing is ever forgotten by disuse,
+   * and disuse alone never drops a memory out of recall. Pinned and always-on kinds are exempt.
    */
   private decay(orgId: string, agentId: string): number {
     const { db, clock } = this.kernel;
@@ -174,12 +189,16 @@ export class Consolidator {
     let decayed = 0;
     for (const m of this.recall.inScope(orgId, 'agent', agentId, DEDUPE_KINDS)) {
       if (m.pinned) continue;
-      if (now - (m.lastUsedAt ?? m.createdAt) < DECAY_AFTER_MS) continue;
+      const idle = now - (m.lastUsedAt ?? m.createdAt);
+      if (idle < DECAY_AFTER_MS) continue;
       // At most one decay step per night, even if the job runs twice.
       if (now - m.updatedAt < 20 * 3_600_000) continue;
-      if (m.importance <= IMPORTANCE_FLOOR) continue;
-      const importance = Math.max(IMPORTANCE_FLOOR, m.importance * DECAY_FACTOR);
-      db.update(memories).set({ importance, updatedAt: now }).where(eq(memories.rowid, m.rowid)).run();
+      const importance = m.importance <= IMPORTANCE_FLOOR ? m.importance : Math.max(IMPORTANCE_FLOOR, m.importance * DECAY_FACTOR);
+      const confidence = m.kind !== 'episodic' && idle >= CONFIDENCE_IDLE_AFTER_MS && m.confidence > CONFIDENCE_IDLE_FLOOR
+        ? Math.max(CONFIDENCE_IDLE_FLOOR, m.confidence * CONFIDENCE_IDLE_FACTOR)
+        : m.confidence;
+      if (importance === m.importance && confidence === m.confidence) continue;
+      db.update(memories).set({ importance, confidence, updatedAt: now }).where(eq(memories.rowid, m.rowid)).run();
       decayed += 1;
     }
     return decayed;

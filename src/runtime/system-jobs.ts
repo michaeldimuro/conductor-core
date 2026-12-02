@@ -189,7 +189,9 @@ export function registerSystemJobs(k: Kernel, d: RuntimeDeps, scheduler: Schedul
     const runId = job.payload.runId as string;
     const orgId = job.orgId!;
     const skillIds = (job.payload.skillIds as string[] | undefined) ?? [];
-    const reflection = await d.memory.reflect(orgId, runId, { skillIds });
+    const operatorMessage = typeof job.payload.operatorMessage === 'string' ? job.payload.operatorMessage : undefined;
+    const correction = job.payload.correction === true;
+    const reflection = await d.memory.reflect(orgId, runId, { skillIds, ...(operatorMessage ? { operatorMessage, correction } : {}) });
     const run = k.db.select().from(runs).where(and(eq(runs.id, runId), eq(runs.orgId, orgId))).get();
     if (run && skillIds.length) {
       await d.skills.recordUsage({

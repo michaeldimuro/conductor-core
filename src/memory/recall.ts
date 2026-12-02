@@ -8,7 +8,8 @@ import type { Actor } from '../contracts/types.js';
 import { memories } from '../db/schema/index.js';
 import { invalid } from '../shared/errors.js';
 import { estimateTokens } from '../shared/util.js';
-import { byScore, PROFILE_TOKEN_BUDGET } from './ranking.js';
+import { byScore, PROFILE_TOKEN_BUDGET, RECALL_MIN_CONFIDENCE } from './ranking.js';
+import type { MemoryOutcomes } from './outcomes.js';
 import { SNAPSHOT_MARK } from './snapshot.js';
 import type { MemoryStore } from './store.js';
 import { edgeLine, type MemoryGraph } from './graph.js';
@@ -41,6 +42,7 @@ export class Recall {
     private readonly kernel: Kernel,
     private readonly store: MemoryStore,
     private readonly graph?: MemoryGraph,
+    private readonly outcomes?: MemoryOutcomes,
   ) {}
 
   /* ───────────── MEMORY.md / USER.md ───────────── */
@@ -116,7 +118,12 @@ export class Recall {
 
   /* ───────────── recall ───────────── */
 
-  async recall(orgId: string, agentId: string, task: { title: string; body: string; taskType?: string | null }): Promise<RecallBundle> {
+  /**
+   * What goes in front of the agent for a task. Doubtful memories (confidence below
+   * RECALL_MIN_CONFIDENCE) stay out: the agent can still find them with memory_search.
+   * With `runId`, the picked memories are recorded so the run's outcome can confirm or weaken them.
+   */
+  async recall(orgId: string, agentId: string, task: { title: string; body: string; taskType?: string | null }, opts: { runId?: string } = {}): Promise<RecallBundle> {
     const text = `${task.title}\n${task.body}`.trim() || task.taskType || 'task';
     const { where } = this.store.visibility(orgId, agentId);
 
@@ -150,8 +157,9 @@ export class Recall {
       });
     const first = take([...lessons].sort(byScore));
     const rest = take([...byEntity, ...general].sort(byScore));
-    const picked = [...first, ...rest].slice(0, RECALL_LIMIT);
+    const picked = [...first, ...rest].filter((s) => s.memory.pinned || s.memory.confidence >= RECALL_MIN_CONFIDENCE).slice(0, RECALL_LIMIT);
     this.store.bump(picked.map((s) => s.memory));
+    this.outcomes?.record(orgId, opts.runId, picked.map((s) => s.memory.id), 'recall');
 
     // The graph: what is known about the entities the task mentions, one hop out.
     let graph: string[] = [];

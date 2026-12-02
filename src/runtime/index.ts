@@ -9,6 +9,7 @@ import type { JobKind } from '../db/schema/index.js';
 import { ConductorError, notFound } from '../shared/errors.js';
 import { newId } from '../shared/ids.js';
 import { storeChatAttachments } from '../work/artifacts.js';
+import { isCorrection } from '../memory/corrections.js';
 import { JobQueue } from './jobs.js';
 import { RunJournal } from './journal.js';
 import { ChatHistory } from './chat-history.js';
@@ -55,15 +56,36 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   /** A chat turn this long was a procedure, not a question. */
   const CHAT_REFLECT_MIN_STEPS = 5;
 
-  // Step 8 — Reflect: queued after every real loop run, and after a chat run that did real work
-  // (the operator walking an agent through a procedure is exactly what a skill should capture).
+  // Step 8 — Reflect: queued after every real loop run. Chat runs are queued by `chatTurn`, which
+  // knows what the operator said.
   executor.onFinished = (run: Run, mode) => {
     power.set(executor.active.size > 0);
-    if (run.outcome === 'no_work' || run.outcome === 'crashed') return;
-    if (mode !== 'loop' && !(mode === 'chat' && (run.steps ?? 0) >= CHAT_REFLECT_MIN_STEPS)) return;
-    const skillIds = usedSkillIds(run);
-    queue.enqueue({ kind: 'reflect', orgId: run.orgId, agentId: run.agentId, payload: { runId: run.id, skillIds }, dedupeKey: `reflect:${run.id}`, maxAttempts: 2 });
+    if (mode !== 'loop' || run.outcome === 'no_work' || run.outcome === 'crashed') return;
+    queueReflect(run);
   };
+
+  function queueReflect(run: Run, chat?: { operatorMessage: string; correction: boolean }): void {
+    const skillIds = usedSkillIds(run);
+    queue.enqueue({ kind: 'reflect', orgId: run.orgId, agentId: run.agentId, payload: { runId: run.id, skillIds, ...(chat ?? {}) }, dedupeKey: `reflect:${run.id}`, maxAttempts: 2 });
+  }
+
+  /**
+   * A chat run is reflected on when it did real work (the operator walking an agent through a
+   * procedure is exactly what a skill should capture) — or, however short, when the operator
+   * corrected the agent or set a standing rule: the most direct evidence of what the owner wants.
+   */
+  function reflectOnChat(orgId: string, runId: string, operatorMessage: string | null): void {
+    let run: Run;
+    try {
+      run = journal.get(orgId, runId);
+    } catch {
+      return;
+    }
+    if (run.outcome === 'no_work' || run.outcome === 'crashed') return;
+    const correction = operatorMessage !== null && isCorrection(operatorMessage);
+    if ((run.steps ?? 0) < CHAT_REFLECT_MIN_STEPS && !correction) return;
+    queueReflect(run, operatorMessage !== null ? { operatorMessage: operatorMessage.slice(0, 4000), correction } : undefined);
+  }
 
   /** Skills the run actually loaded: via conductor-skills, or natively (Claude Code `Skill` tool). */
   function usedSkillIds(run: Run): string[] {
@@ -82,9 +104,11 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   }
 
   /** One chat run. `recallHint` is the operator's own words, so memory recall is not skewed by replayed history. */
-  async function chatTurn(orgId: string, agentId: string, prompt: string, recallHint: string, issueId: string | null): Promise<{ reply: string; runId: string }> {
+  /** `fromOperator`: `recallHint` is a person's own words (UI or messaging), not a system-built prompt. */
+  async function chatTurn(orgId: string, agentId: string, prompt: string, recallHint: string, issueId: string | null, fromOperator: boolean): Promise<{ reply: string; runId: string }> {
     const summary = await executeDirect('chat', { orgId, agentId, trigger: 'chat', prompt, recallHint, issueId });
     if (!summary.runId) throw new ConductorError('unavailable', `agent cannot chat right now: ${summary.skipped ?? 'unknown'}`);
+    reflectOnChat(orgId, summary.runId, fromOperator ? recallHint : null);
     if (summary.outcome !== 'completed' && !summary.finalText) {
       const run = journal.get(orgId, summary.runId);
       throw new ConductorError('unavailable', `chat run ${summary.outcome}: ${run.error ?? 'no reply'}`);
@@ -195,7 +219,8 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
     },
 
     async chat(orgId, agentId, message, opts = {}) {
-      if (!opts.history) return chatTurn(orgId, agentId, message, message, opts.issueId ?? null);
+      // `history: false` is a system-built handoff (voice meetings); otherwise the message is a person's own words.
+      if (!opts.history) return chatTurn(orgId, agentId, message, message, opts.issueId ?? null, opts.history !== false);
       // The UI conversation: keep both sides and replay the recent turns into the next one.
       const agent = d.org.getAgent(orgId, agentId);
       const prior = history.list(orgId, agentId, { limit: 40 });
@@ -211,7 +236,7 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
       }
       k.bus.emit('chat.message', { orgId, agentId, messageId: mine.id, role: 'user' });
       try {
-        const res = await chatTurn(orgId, agentId, history.prompt(prior, message, agent.name, mine.attachments), message, opts.issueId ?? null);
+        const res = await chatTurn(orgId, agentId, history.prompt(prior, message, agent.name, mine.attachments), message, opts.issueId ?? null, true);
         const reply = history.append(orgId, agentId, { role: 'agent', body: res.reply, runId: res.runId });
         k.bus.emit('chat.message', { orgId, agentId, messageId: reply.id, role: 'agent' });
         return { ...res, messageId: reply.id };

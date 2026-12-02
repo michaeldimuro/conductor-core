@@ -6,6 +6,7 @@ import { MEMORY_KINDS } from '../db/schema/index.js';
 import { forbidden, invalid } from '../shared/errors.js';
 import type { MemoryStore } from './store.js';
 import { edgeLine, type MemoryGraph } from './graph.js';
+import type { MemoryOutcomes } from './outcomes.js';
 
 const WRITABLE_KINDS = ['procedural', 'semantic', 'episodic', 'lesson', 'profile', 'owner_model'] as const;
 
@@ -174,6 +175,7 @@ export function createMemoryToolProvider(
   service: Pick<MemoryService, 'search' | 'searchSessions' | 'readSession' | 'sessionTimeline' | 'get' | 'forget'>,
   store: MemoryStore,
   graph?: MemoryGraph,
+  outcomes?: MemoryOutcomes,
 ): BuiltinToolProvider {
   const call = async (ctx: ToolCallContext, tool: string, args: Record<string, unknown>): Promise<ToolResult> => {
     const actor: Actor = { kind: 'agent', id: ctx.agentId, runId: ctx.runId };
@@ -181,6 +183,8 @@ export function createMemoryToolProvider(
       case 'memory_search': {
         const a = parse(searchArgs, args);
         const hits = await service.search(ctx.orgId, { agentId: ctx.agentId, text: a.query, kinds: a.kinds, entity: a.entity, taskType: a.task_type, limit: a.limit ?? 8 });
+        // What the agent looked up shaped its run: the run's outcome confirms or weakens it too.
+        outcomes?.record(ctx.orgId, ctx.runId, hits.map((h) => h.memory.id), 'search');
         return jsonResult(
           hits.map((h) => ({
             id: h.memory.id, kind: h.memory.kind, scope: h.memory.scope, content: h.memory.content, entity: h.memory.entity, task_type: h.memory.taskType,

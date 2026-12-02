@@ -8,6 +8,7 @@ import { History } from './history.js';
 import { MemoryIndex } from './indexes.js';
 import { Recall } from './recall.js';
 import { MemoryGraph } from './graph.js';
+import { MemoryOutcomes } from './outcomes.js';
 import { Reflector } from './reflect.js';
 import { Scorecards } from './scorecard.js';
 import { MemoryStore } from './store.js';
@@ -44,9 +45,10 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
   const index = new MemoryIndex(kernel, deps.embedder);
   const store = new MemoryStore(kernel, index, deps.utility);
   const graph = new MemoryGraph(kernel);
-  const recall = new Recall(kernel, store, graph);
+  const outcomes = new MemoryOutcomes(kernel);
+  const recall = new Recall(kernel, store, graph, outcomes);
   const history = new History(kernel);
-  const reflector = new Reflector(kernel, store, deps.utility, () => optional.skills, () => optional.work);
+  const reflector = new Reflector(kernel, store, deps.utility, () => optional.skills, () => optional.work, outcomes);
   const consolidator = new Consolidator(kernel, store, recall, deps.utility, () => optional.skills);
   const cards = new Scorecards(kernel, store, deps.utility, () => optional);
 
@@ -58,7 +60,7 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
     },
     write: (orgId, input, actor) => store.write(orgId, input, actor),
     search: (orgId, query) => store.search(orgId, query),
-    recall: (orgId, agentId, task) => recall.recall(orgId, agentId, task),
+    recall: (orgId, agentId, task, opts) => recall.recall(orgId, agentId, task, opts),
     forget: (orgId, memoryId, actor) => store.forget(orgId, memoryId, actor),
     update: (orgId, memoryId, patch, actor) => store.update(orgId, memoryId, patch, actor),
     get: (orgId, memoryId) => store.get(orgId, memoryId),
@@ -82,7 +84,7 @@ export function createMemoryService(kernel: Kernel, deps: MemoryDeps): BindableM
     getExternalBackend: async (orgId) => getBackendConfig(kernel, store.org(orgId).id),
     setExternalBackend: async (orgId, config, actor) => setBackendConfig(kernel, store.org(orgId).id, config, actor),
   };
-  const provider = createMemoryToolProvider(service, store, graph);
+  const provider = createMemoryToolProvider(service, store, graph, outcomes);
   return service;
 }
 
@@ -93,4 +95,5 @@ export { heuristicTaskType, normalizeTaskType, sameTaskType } from './tasktype.j
 export { createEmbedder, embedderStatusOf, LocalHashEmbedder, OpenAIEmbedder, cosine } from './embedder.js';
 export { ensureMemoryIndexes } from './indexes.js';
 export { createExternalBackend, backendSettingKey, backendConfigSchema, type ExternalMemoryBackend, type ExternalHit, type BackendConfig } from './external.js';
-export { scoreMemory, recencyDecay, PROFILE_TOKEN_BUDGET } from './ranking.js';
+export { scoreMemory, recencyDecay, PROFILE_TOKEN_BUDGET, confidenceTier, FIRM_CONFIDENCE, RECALL_MIN_CONFIDENCE, type ConfidenceTier } from './ranking.js';
+export { MemoryOutcomes, outcomeOf, OUTCOME_DELTA } from './outcomes.js';

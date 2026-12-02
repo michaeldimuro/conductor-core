@@ -4,6 +4,7 @@ import type { RecallBundle } from '../contracts/services.js';
 import type { ResolvedSkillRef } from '../contracts/adapter.js';
 import type { Inbox, IssueFile } from '../contracts/org-work.js';
 import { truncate } from '../shared/util.js';
+import { confidenceTier } from '../memory/ranking.js';
 import { paceLine } from '../work/goal-progress.js';
 
 const dueText = (due: number | null, now: number): string => {
@@ -60,8 +61,12 @@ export function buildSystemPrompt(i: SystemPromptInput): string {
 
   if (i.recall.memories.length) {
     parts.push(
-      '\n## Relevant memory\nRetrieved from your long-term memory for this task. Lessons are mistakes to avoid — treat them as binding.',
-      ...i.recall.memories.map((m) => `- [${m.memory.kind}] ${truncate(m.memory.content, 600)} (id ${m.memory.id})`),
+      '\n## Relevant memory\nRetrieved from your long-term memory for this task. How firmly each is held follows how past work that relied on it turned out. ' +
+        'Firm lessons are mistakes to avoid — treat them as binding. Tentative ones are less proven: weigh them against what you see, and when one proves wrong, retire it with `conductor-memory__memory_forget`.',
+      ...i.recall.memories.map((m) => {
+        const tier = m.memory.pinned ? 'firm' : confidenceTier(m.memory.confidence);
+        return `- [${m.memory.kind}, ${tier}] ${truncate(m.memory.content, 600)} (id ${m.memory.id})`;
+      }),
     );
   }
 

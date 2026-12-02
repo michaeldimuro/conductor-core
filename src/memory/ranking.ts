@@ -42,3 +42,19 @@ export function scoreMemory(memory: Memory, similarity: number, now: number): Sc
 }
 
 export const byScore = (a: ScoredMemory, b: ScoredMemory): number => b.score - a.score || b.memory.createdAt - a.memory.createdAt;
+
+/** Outcome feedback keeps learned confidence inside this band; only the owner (or a pin) holds a memory at 1.0. */
+export const CONFIDENCE_FLOOR = 0.1;
+export const CONFIDENCE_CEILING = 0.95;
+/** At or above: held firmly. Lessons in this tier are binding. */
+export const FIRM_CONFIDENCE = 0.7;
+/** Below: too doubtful to put in front of the agent unasked; still reachable through memory_search. */
+export const RECALL_MIN_CONFIDENCE = 0.5;
+
+export type ConfidenceTier = 'firm' | 'tentative' | 'doubtful';
+
+export function confidenceTier(confidence: number): ConfidenceTier {
+  if (confidence >= FIRM_CONFIDENCE) return 'firm';
+  if (confidence >= RECALL_MIN_CONFIDENCE) return 'tentative';
+  return 'doubtful';
+}

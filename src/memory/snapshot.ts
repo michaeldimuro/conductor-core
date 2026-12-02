@@ -51,7 +51,8 @@ export function standingRules(doc: string): string {
   return (end < 0 ? body : body.slice(0, end)).trim();
 }
 
-const weight = (m: Memory): number => m.importance * 0.5 + m.confidence * 0.3 + (Math.min(m.useCount, 10) / 10) * 0.2;
+/** What earns a place in MEMORY.md: importance, confidence, and how often it was borne out (not merely retrieved). */
+const weight = (m: Memory): number => m.importance * 0.5 + m.confidence * 0.3 + (Math.min(m.confirmCount, 5) / 5) * 0.2;
 const byWeight = (a: Memory, b: Memory): number => Number(b.pinned) - Number(a.pinned) || weight(b) - weight(a) || b.createdAt - a.createdAt;
 const clip = (s: string): string => {
   const flat = s.replace(/\s+/g, ' ').trim();
@@ -119,7 +120,7 @@ export async function buildSnapshot(kernel: Kernel, utility: UtilityModel, input
         system: SYSTEM,
         prompt: [
           tag('budget_tokens', String(learnedBudget)),
-          tag('memories', input.memories.slice().sort(byWeight).slice(0, 300).map((m) => `- [${m.kind}${m.entity ? `: ${m.entity}` : ''}] ${clip(m.content)} (importance ${m.importance.toFixed(2)}, confidence ${m.confidence.toFixed(2)}, used ${m.useCount}x, ${day(m.createdAt)})`).join('\n')),
+          tag('memories', input.memories.slice().sort(byWeight).slice(0, 300).map((m) => `- [${m.kind}${m.entity ? `: ${m.entity}` : ''}] ${clip(m.content)} (importance ${m.importance.toFixed(2)}, confidence ${m.confidence.toFixed(2)}, used ${m.useCount}x, confirmed ${m.confirmCount}x, ${day(m.createdAt)})`).join('\n')),
         ].join('\n\n'),
       });
       const text = res.text.replace(/^```(?:markdown|md)?\n?|\n?```$/g, '').trim();

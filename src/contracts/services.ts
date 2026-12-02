@@ -292,7 +292,8 @@ export interface MemoryService {
   write(orgId: string, input: MemoryWriteInput, actor: Actor): Promise<Memory>;
   /** Hybrid FTS5 + vector search over scopes visible to the agent (its own ∪ its dept ∪ org). */
   search(orgId: string, query: { agentId?: string; text: string; kinds?: MemoryKind[]; entity?: string; taskType?: string; limit?: number }): Promise<ScoredMemory[]>;
-  recall(orgId: string, agentId: string, task: { title: string; body: string; taskType?: string | null }): Promise<RecallBundle>;
+  /** `runId` records what the run saw, so its outcome can confirm or weaken those memories. */
+  recall(orgId: string, agentId: string, task: { title: string; body: string; taskType?: string | null }, opts?: { runId?: string }): Promise<RecallBundle>;
   forget(orgId: string, memoryId: string, actor: Actor): void;
   update(orgId: string, memoryId: string, patch: { content?: string; importance?: number; confidence?: number; pinned?: boolean; status?: Memory['status']; kind?: MemoryKind }, actor: Actor): Promise<Memory>;
   get(orgId: string, memoryId: string): Memory;
@@ -310,7 +311,11 @@ export interface MemoryService {
   sessionTimeline(orgId: string, agentId: string, limit?: number): Array<{ runId: string; issueId: string | null; summary: string | null; createdAt: number; status: string; outcome: string | null }>;
 
   /** Post-run reflection on the utility model: grade, extract memories, skill curation (`skillIds`: the skills the run loaded). */
-  reflect(orgId: string, runId: string, opts?: { skillIds?: string[] }): Promise<ReflectionResult>;
+  /**
+   * `operatorMessage`: for a chat run, what the operator said (chat transcripts hold only the agent's side).
+   * `correction`: that message corrected the agent or set a standing rule, so it is kept as a lesson.
+   */
+  reflect(orgId: string, runId: string, opts?: { skillIds?: string[]; operatorMessage?: string; correction?: boolean }): Promise<ReflectionResult>;
   /**
    * After a reviewer edited or rejected a run's work (and its skill usages were re-graded): let the
    * agent revise the skills that run used. Null when the run had no correction to learn from.
