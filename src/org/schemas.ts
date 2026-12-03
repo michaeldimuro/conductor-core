@@ -3,6 +3,7 @@ import { Cron } from 'croner';
 import { DEFAULT_GATED_ACTIONS, RETIRED_GATED_ACTIONS } from '../contracts/types.js';
 import { invalid } from '../shared/errors.js';
 import { redact } from '../shared/util.js';
+import { AGENT_COLOR_RE } from './agent-colors.js';
 
 /** Slugs double as path segments (`orgs/<slug>/agents/<slug>`), so they are strict. */
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -103,6 +104,7 @@ export const hireAgentSchema = z.strictObject({
   budgetUsd: usd.optional(),
   autonomyLevel: z.number().int().min(0).max(3).optional(),
   isLead: z.boolean().optional(),
+  color: z.string().regex(AGENT_COLOR_RE, 'color must be #rrggbb').transform((c) => c.toLowerCase()).optional(),
 });
 
 export const agentExtrasSchema = z.strictObject({

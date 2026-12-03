@@ -8,6 +8,7 @@ import { describeCron, money, numOrNull } from '../lib/format.js';
 import { autonomyName, k, useDirectory, useOrg, type Directory } from '../lib/org.js';
 import { useAction, useQuery } from '../lib/query.js';
 import { Icon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { toast } from '../lib/toast.js';
 
 /** Pause, resume and terminate: the same controls on the chart and on the agent page. */
@@ -38,7 +39,7 @@ function AgentCard({ agent, dept, isLead, onEdit }: { agent: Agent; dept?: Depar
   const { base } = useOrg();
   return (
     <div className="agent-card">
-      <span className="agent-avatar" aria-hidden="true"><Icon name="agent" size={18} /></span>
+      <AgentSplat agent={agent} className={`splat-md${agent.status !== 'active' ? ' is-idle' : ''}`} />
       <div className="agent-card-main">
         <div className="row">
           <Link className="agent-name" to={`${base}/agents/${agent.slug}`}>{agent.name}</Link>

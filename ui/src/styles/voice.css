@@ -26,7 +26,7 @@
 .meet-people { list-style: none; margin: 0; padding: 8px 0 4px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .meet-person { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 14px 8px; border-radius: 16px; border: 1px solid var(--line-soft); background: var(--panel); transition: border-color 0.2s, background 0.2s; }
 .meet-person .muted { font-size: 12px; min-height: 1.3em; }
-.meet-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; color: var(--violet-2); background: color-mix(in srgb, var(--violet) 16%, transparent); border: 1px solid var(--line-soft); }
+.meet-avatar { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; }
 .meet-person.is-talking { border-color: var(--go); background: var(--go-wash); }
 .meet-person.is-talking .meet-avatar { box-shadow: 0 0 0 3px color-mix(in srgb, var(--go) 50%, transparent); }
 .meet-wave { position: absolute; bottom: -6px; display: flex; gap: 2px; align-items: flex-end; height: 12px; }

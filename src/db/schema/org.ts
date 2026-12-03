@@ -56,6 +56,8 @@ export const agents = sqliteTable(
     deptId: text('dept_id').notNull().references(() => departments.id),
     slug: text('slug').notNull(),
     name: text('name').notNull(),
+    /** Splat colour (#rrggbb). Null falls back to one derived from the id. */
+    color: text('color'),
     // CrewAI-style persona
     role: text('role').notNull(),
     goal: text('goal').notNull().default(''),

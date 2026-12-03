@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, StatusIcon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { NeedCard } from '../components/needs.js';
 import { SetupCard } from '../components/setup-card.js';
 import { Loading, Meter } from '../components/ui.js';
@@ -90,7 +91,7 @@ function DoneDigest({ issues, seen, base }: { issues: Issue[]; seen: number; bas
         return (
           <li key={agentId || 'none'} className="digest-agent">
             <div className="digest-head">
-              <span className="avatar avatar-sm" aria-hidden="true">{initials(name)}</span>
+              {agentId ? <AgentSplat agent={dir.agent(agentId) ?? { id: agentId, name }} className="splat-sm" /> : <span className="avatar avatar-sm" aria-hidden="true">{initials(name)}</span>}
               <span className="grow"><strong>{name}</strong> <span className="muted">finished {plural(list.length, 'task')}</span></span>
               {fresh ? <span className="new-pill">{fresh} new</span> : null}
             </div>
@@ -179,7 +180,7 @@ export function Overview() {
                   return (
                     <li key={r.id}>
                       <Link to={`${base}/runs/${r.id}`} className="now-item">
-                        <span className={`avatar avatar-sm${r.status === 'running' ? ' avatar-live' : ''}`} aria-hidden="true">{initials(name)}</span>
+                        <AgentSplat agent={dir.agent(r.agentId) ?? { id: r.agentId, name }} working={r.status === 'running'} className="splat-sm" />
                         <span className="grow now-text">
                           <strong>{name}</strong>
                           <span className="muted truncate">{r.status === 'running' ? (issue ? issue.title : r.phase ?? 'Working') : r.status === 'queued' ? 'Up next' : 'Paused'}</span>

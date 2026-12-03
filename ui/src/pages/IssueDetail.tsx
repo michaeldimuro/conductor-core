@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ActionBadge, actorIcon, actorName } from '../components/activity.js';
 import { Icon, PriorityIcon, StatusIcon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { IssueForm, useGoals } from '../components/IssueForm.js';
 import { Button, Chip, Empty, ErrorNote, Field, JsonView, Load, Loading, Panel, Segmented, Status } from '../components/ui.js';
 import { runNow as runAgentNow } from '../lib/run-now.js';
@@ -151,7 +152,7 @@ function Timeline({ entries, dir, base, onOpen }: { entries: TimelineEntry[]; di
           return (
             <li key={`c-${c.id}`} className={`tl-comment tl-${c.authorKind}`}>
               <header className="spread">
-                <strong className="tl-author"><span className={`avatar avatar-${c.authorKind}`}><Icon name={actorIcon(c.authorKind)} size={13} /></span>{who}</strong>
+                <strong className="tl-author">{c.authorKind === 'agent' && c.authorId ? <AgentSplat agent={dir.agent(c.authorId) ?? { id: c.authorId, name: who }} className="splat-xs" /> : <span className={`avatar avatar-${c.authorKind}`}><Icon name={actorIcon(c.authorKind)} size={13} /></span>}{who}</strong>
                 <span className="muted">{c.runId ? <><Link to={`${base}/runs/${c.runId}`}>run</Link> </> : null}<time title={dateTime(c.createdAt)}>{ago(c.createdAt)}</time></span>
               </header>
               <Markdown text={c.body} />

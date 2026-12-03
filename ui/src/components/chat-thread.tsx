@@ -6,6 +6,7 @@ import { Markdown } from './markdown.js';
 import { ArtifactChips, ArtifactViewer } from './artifacts.js';
 import { AttachButton, PendingChips, useFileDrop, useStagedUploads } from './attachments.js';
 import { Icon } from './icons.js';
+import { AgentSplat } from './splat.js';
 import { LiveTurn, RunSteps } from './chat-activity.js';
 import { parseCommand, useChatCommands, type ChatCommand, type ProfileTab } from './chat-commands.js';
 import { ChatComposer } from './chat-composer.js';
@@ -268,7 +269,7 @@ export function ChatThread({ agent, onProfile }: { agent: Agent; onProfile?: (ta
           return (
             <li key={m.id} className={`chat-turn ${m.role === 'user' ? 'chat-you' : 'chat-agent'} chat-kind-${m.kind}${m.error ? ' chat-failed' : ''}${ask ? ' chat-open' : ''}`}>
               <span className="chat-meta">
-                <span className={`avatar avatar-${m.role === 'user' ? 'human' : 'agent'}`}><Icon name={m.role === 'user' ? 'user' : 'agent'} size={13} /></span>
+                {m.role === 'user' ? <span className="avatar avatar-human"><Icon name="user" size={13} /></span> : <AgentSplat agent={agent} className="splat-xs" />}
                 <strong>{m.role === 'user' ? 'You' : agent.name}</strong>
                 {label ? <span className={`chat-kind-label${ask ? ' is-open' : ''}`}>{m.kind === 'ask' && !ask ? 'Answered' : label}</span> : null}
                 <span className="muted" title={dateTime(m.createdAt)}>{ago(m.createdAt)}</span>

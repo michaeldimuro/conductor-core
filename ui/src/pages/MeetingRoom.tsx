@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, ConfirmButton, ErrorNote, Load, PageHead, Panel, Status } from '../components/ui.js';
 import { Icon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { Markdown } from '../components/markdown.js';
 import { api, errorText } from '../lib/api.js';
 import type { Agent, MeetingActionItem, MeetingDetail, MeetingTurnDto, MeetingTurnResult } from '../lib/api.js';
@@ -21,7 +22,7 @@ function Participants({ agentIds, who, working, speakingId }: { agentIds: string
         const talking = speakingId === id;
         return (
           <li key={id} className={`meet-person${talking ? ' is-talking' : ''}`}>
-            <span className="meet-avatar"><Icon name="agent" size={22} />{talking ? <span className="meet-wave" aria-hidden><i /><i /><i /></span> : null}</span>
+            <span className="meet-avatar"><AgentSplat agent={a ?? { id, name: 'Removed agent' }} working={talking || working.has(id)} className="splat-lg" />{talking ? <span className="meet-wave" aria-hidden><i /><i /><i /></span> : null}</span>
             <strong>{a?.name ?? 'Removed agent'}</strong>
             <span className="muted">{talking ? 'Speaking' : working.has(id) ? 'Working on it…' : (a?.role ?? '')}</span>
           </li>
@@ -46,7 +47,7 @@ function Transcript({ turns, who, pending }: { turns: MeetingTurnDto[]; who: Who
         return (
           <li key={t.id} className={`chat-turn ${owner ? 'chat-you' : 'chat-agent'}${t.status === 'failed' ? ' chat-failed' : ''}`}>
             <span className="chat-meta">
-              <span className={`avatar avatar-${owner ? 'human' : 'agent'}`}><Icon name={owner ? 'user' : 'agent'} size={13} /></span>
+              {owner ? <span className="avatar avatar-human"><Icon name="user" size={13} /></span> : <AgentSplat agent={who.get(t.speaker) ?? { id: t.speaker, name }} className="splat-xs" />}
               <strong>{name}</strong>
               {t.source === 'run' ? <span className="chip">Followed up</span> : null}
               <span className="muted" title={dateTime(t.createdAt)}>{ago(t.createdAt)}</span>

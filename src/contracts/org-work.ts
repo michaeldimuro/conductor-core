@@ -31,6 +31,8 @@ export interface HireAgentInput {
   deptId: string;
   name: string;
   slug?: string;
+  /** Splat colour, #rrggbb. Omitted on hire, one is picked at random. */
+  color?: string;
   role: string;
   goal?: string;
   backstory?: string;

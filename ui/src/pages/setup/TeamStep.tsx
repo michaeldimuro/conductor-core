@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AgentForm, CronField } from '../../components/AgentForm.js';
 import { Icon } from '../../components/icons.js';
+import { AgentSplat } from '../../components/splat.js';
 import { ModelSelect } from '../../components/models.js';
 import { Button, Chip, Empty, ErrorNote, Field, FormShell, Modal } from '../../components/ui.js';
 import { api } from '../../lib/api.js';
@@ -33,7 +34,7 @@ function AgentCard({ agent, lead, suggestion }: { agent: Agent; lead: boolean; s
   return (
     <li className={`su-agent${open ? ' open' : ''}`}>
       <button type="button" className="su-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="avatar" aria-hidden="true">{initials(agent.name)}</span>
+        <AgentSplat agent={agent} className="splat-md" />
         <span className="grow su-agent-title">
           <span className="row row-tight"><strong>{agent.name}</strong>{lead ? <Chip tone="info">Lead</Chip> : null}{pending ? <Chip tone="warn">Suggestion</Chip> : null}</span>
           <span className="muted truncate">{agent.role}</span>

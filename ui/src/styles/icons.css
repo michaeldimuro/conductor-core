@@ -121,3 +121,31 @@ input[type="search"], input.toolbar-search {
   .tabbar a.active .icon { color: var(--accent); }
 }
 .card-glyphs .pi-2 { display: none; }
+
+/* Agents are little splats with faces, in a colour set per agent. */
+.splat { display: inline-block; flex: none; width: 34px; height: 34px; line-height: 0; }
+.splat svg { display: block; overflow: visible; }
+.splat-body { transform-origin: 50% 50%; }
+.splat.is-idle { opacity: 0.55; filter: saturate(0.6); }
+.splat-sm { width: 26px; height: 26px; }
+.splat-xs { width: 22px; height: 22px; }
+.splat-md { width: 36px; height: 36px; }
+.splat-lg { width: 56px; height: 56px; }
+@media (prefers-reduced-motion: no-preference) {
+  .splat.is-working .splat-body { animation: splat-squish 1.6s ease-in-out infinite; }
+  .splat.is-working .splat-eye { transform-box: fill-box; transform-origin: center; animation: splat-blink 3.2s ease-in-out infinite; }
+  @keyframes splat-squish { 50% { transform: scale(1.06, 0.95); } }
+  @keyframes splat-blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.15); } }
+}
+
+.color-field-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.color-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.color-swatch {
+  position: relative; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 0; cursor: pointer;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); transition: transform 0.15s var(--ease), box-shadow 0.15s;
+}
+.color-swatch:hover { transform: scale(1.1); }
+.color-swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+.color-custom { background: conic-gradient(#ef6351, #f2c14e, #8cc084, #3fa7c4, #8b6fe8, #ec6fa6, #ef6351); overflow: hidden; }
+.color-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.color-custom:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

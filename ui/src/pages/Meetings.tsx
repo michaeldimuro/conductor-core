@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Empty, ErrorNote, Field, Load, PageHead, Panel, Status } from '../components/ui.js';
 import { Icon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { api } from '../lib/api.js';
 import type { MeetingDto } from '../lib/api.js';
 import { dateTime, duration, money } from '../lib/format.js';
@@ -35,7 +36,7 @@ function NewMeeting() {
                 {active.map((a) => (
                   <label key={a.id} className={`meet-pick-item${picked.includes(a.id) ? ' is-on' : ''}`}>
                     <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggle(a.id)} />
-                    <span className="avatar avatar-agent"><Icon name="agent" size={14} /></span>
+                    <AgentSplat agent={a} className="splat-sm" />
                     <span className="grow"><strong>{a.name}</strong><span className="muted">{a.role}</span></span>
                   </label>
                 ))}

@@ -18,6 +18,7 @@ import {
   agentExtrasSchema, createDeptSchema, createOrgSchema, hireAgentSchema, parse, SLUG_RE, updateOrgSchema,
 } from './schemas.js';
 import { insertGoal } from './templates.js';
+import { AGENT_COLOR_RE } from './agent-colors.js';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 /** Bundle slugs are reused when valid and not already taken in this import; otherwise one is derived. */
@@ -130,6 +131,7 @@ export function importOrg(ctx: Ctx, rawBundle: OrgBundle, rawInput: { name: stri
             name: a.name,
             slug: slugOf(a.slug, usedAgentSlugs),
             role: a.role,
+            color: typeof a.color === 'string' && AGENT_COLOR_RE.test(a.color) ? a.color : undefined,
             goal: str(a.goal),
             backstory: str(a.backstory),
             reportsTo: hasManager ? agentIdMap.get(oldManager) : null,

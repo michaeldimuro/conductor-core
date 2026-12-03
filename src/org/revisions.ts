@@ -19,7 +19,7 @@ const ORG_FIELDS = [
 ] as const;
 const DEPT_FIELDS = ['name', 'charter', 'leadAgentId', 'budgetUsd', 'sharedSkills', 'sharedConnectors'] as const;
 const AGENT_FIELDS = [
-  'name', 'role', 'goal', 'backstory', 'deptId', 'reportsTo', 'providerBinding', 'model', 'skills', 'connectors',
+  'name', 'color', 'role', 'goal', 'backstory', 'deptId', 'reportsTo', 'providerBinding', 'model', 'skills', 'connectors',
   'denySkills', 'denyConnectors', 'browserProfileId', 'heartbeatCron', 'budgetUsd', 'autonomyLevel', 'maxSteps',
   'maxWallMs', 'maxRunsPerHour',
 ] as const;

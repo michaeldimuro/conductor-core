@@ -4,6 +4,7 @@ import { AgentProfile } from '../components/agent-profile.js';
 import { ChatThread } from '../components/chat-thread.js';
 import type { ProfileTab } from '../components/chat-commands.js';
 import { Icon } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { IssueForm } from '../components/IssueForm.js';
 import { Empty, ErrorNote, Lamp, Loading, Modal, toneOf } from '../components/ui.js';
 import { api } from '../lib/api.js';
@@ -30,7 +31,6 @@ const preview = (c: ConversationDto | undefined): string | null => {
   return `${m.role === 'user' ? 'You: ' : ''}${text || 'Sent a file'}`;
 };
 
-const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 /** One agent in the list: who they are and what they do, then the last word between you. */
 function AgentRow({ agent, c, active, now, depth }: { agent: Agent; c: ConversationDto | undefined; active: boolean; now: Standing | undefined; depth: number }) {
@@ -43,7 +43,7 @@ function AgentRow({ agent, c, active, now, depth }: { agent: Agent; c: Conversat
     <Link to={`${base}/agents/${agent.slug}`} style={{ paddingLeft: 10 + depth * 14 }}
       className={`convo-item${active ? ' is-active' : ''}${c?.unread ? ' is-unread' : ''}`} aria-current={active ? 'page' : undefined}
       title={`${agent.name}, ${agent.role}${agent.goal ? `\n${agent.goal}` : ''}`}>
-      <span className={`convo-avatar${agent.status !== 'active' ? ' is-idle' : ''}${working ? ' is-working' : ''}`} aria-hidden="true">{initials(agent.name)}</span>
+      <AgentSplat agent={agent} working={working} className={`convo-avatar${agent.status !== 'active' ? ' is-idle' : ''}`} />
       <span className="convo-text">
         <span className="convo-line">
           <strong className="truncate">{agent.name}</strong>
@@ -162,7 +162,7 @@ export function Chat() {
               <div className="convo-chips">
                 {waitingOn.map((a) => (
                   <Link key={a.id} to={`${base}/agents/${a.slug}`} className={`convo-chip${a.id === agent?.id ? ' is-active' : ''}`} title={`${a.name}, ${a.role}`}>
-                    <span className="convo-avatar" aria-hidden="true">{initials(a.name)}</span>{a.name}<span className="badge badge-ask">{byAgent.get(a.id)?.asks}</span>
+                    <AgentSplat agent={a} className="convo-avatar" />{a.name}<span className="badge badge-ask">{byAgent.get(a.id)?.asks}</span>
                   </Link>
                 ))}
               </div>
@@ -182,8 +182,8 @@ export function Chat() {
         <section className="convo-thread" aria-label={`Conversation with ${agent.name}`}>
           <header className="convo-head">
             <Link to={`${base}/agents`} className="btn btn-quiet btn-sm convo-back" aria-label="All agents"><Icon name="left" size={16} /></Link>
-            <button type="button" className="convo-who" onClick={() => setProfile('about')} title={`${agent.goal ? `${agent.goal}\n\n` : ''}Open ${agent.name}'s profile`}>
-              <span className={`convo-avatar${working.has(agent.id) ? ' is-working' : ''}`} aria-hidden="true">{initials(agent.name)}</span>
+            <button type="button" className="convo-who" onClick={() => setProfile('about')} title={`${agent.goal ? `${agent.goal}\n\n` : ''}Open ${agent.name}'s settings`} aria-label={`${agent.name}: open settings`}>
+              <AgentSplat agent={agent} working={working.has(agent.id)} className="convo-avatar" />
               <span className="convo-who-text">
                 <h1 className="convo-who-name"><span className="truncate">{agent.name}</span><span className="convo-role-inline">{agent.role}</span></h1>
                 <span className="muted truncate convo-who-sub">{[dept?.name, `${stats!.done} done this week`, `${stats!.open} open`].filter(Boolean).join(' · ')}</span>
@@ -194,7 +194,6 @@ export function Chat() {
             <button type="button" className="btn btn-quiet btn-sm convo-tasks-btn" onClick={() => setTasksOpen(true)} aria-label={`${agent.name}'s tasks`} title="Tasks">
               <Icon name="tasks" size={18} />{stats!.open ? <span className="badge">{stats!.open}</span> : null}
             </button>
-            <button type="button" className="btn btn-quiet btn-sm convo-profile-btn" onClick={() => setProfile('about')} aria-label="Profile" title="Profile"><Icon name="persona" size={14} /><span>Profile</span></button>
             <button type="button" className="btn btn-quiet btn-sm convo-work-toggle" onClick={() => setShowWork((v) => !v)} aria-pressed={showWork}>
               <Icon name="tasks" size={14} />{showWork ? 'Hide work' : 'Show work'}
             </button>

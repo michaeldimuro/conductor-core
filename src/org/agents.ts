@@ -5,6 +5,7 @@ import type { Agent, Department, Organization } from '../contracts/rows.js';
 import type { OrgService } from '../contracts/org-work.js';
 import { conflict, forbidden, invalid, notFound } from '../shared/errors.js';
 import { newId } from '../shared/ids.js';
+import { randomAgentColor } from './agent-colors.js';
 import { assertBoard, type Ctx } from './context.js';
 import { assertNoCycle, isAbove } from './chart.js';
 import { persistDept } from './departments.js';
@@ -63,6 +64,7 @@ export function insertAgent(
       deptId: dept.id,
       slug,
       name: input.name,
+      color: input.color ?? randomAgentColor(),
       role: input.role,
       goal: input.goal ?? '',
       backstory: input.backstory ?? '',
@@ -167,6 +169,7 @@ export function updateAgent(
 
     const set = definedOnly({
       name: patch.name,
+      color: patch.color,
       role: patch.role,
       goal: patch.goal,
       backstory: patch.backstory,

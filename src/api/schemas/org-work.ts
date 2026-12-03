@@ -4,6 +4,7 @@ import { ISSUE_STATUSES } from '../../db/schema/work.js';
 import { RUN_STATUSES } from '../../db/schema/runs.js';
 import { boolQ, csvQ, idStr, intQ, jsonRecord, nameStr, providerBinding, refList, text, usd } from './common.js';
 import { checksInput } from '../../work/checks.js';
+import { AGENT_COLOR_RE } from '../../org/agent-colors.js';
 
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'slug must be lowercase letters, digits and dashes');
 
@@ -90,6 +91,7 @@ export const hireAgent = z.strictObject({
   budgetUsd: usd.optional(),
   autonomyLevel: z.number().int().min(0).max(3).optional(),
   isLead: z.boolean().optional(),
+  color: z.string().regex(AGENT_COLOR_RE).optional(),
 });
 export const updateAgent = hireAgent.partial().extend({
   denySkills: refList.optional(),

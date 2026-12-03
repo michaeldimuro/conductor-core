@@ -8,6 +8,8 @@ import { toast } from '../lib/toast.js';
 import { BindingEditor, cleanBinding } from './binding.js';
 import { ModelSelect } from './models.js';
 import { Check, Field, FormShell, Modal } from './ui.js';
+import { AgentSplat } from './splat.js';
+import { AGENT_COLORS, fallbackAgentColor, randomAgentColor } from '../../../src/org/agent-colors.js';
 
 const CRON_PRESETS: ReadonlyArray<{ label: string; value: string }> = [
   { label: 'No heartbeat', value: '' },
@@ -61,6 +63,28 @@ export function AutonomyPicker({ value, onChange }: { value: number; onChange: (
   );
 }
 
+/** The agent's splat colour: one of the palette, or any colour picked by hand. */
+export function ColorField({ value, onChange, name, seed }: { value: string; onChange: (v: string) => void; name: string; seed?: string }) {
+  const custom = !AGENT_COLORS.includes(value);
+  return (
+    <fieldset className="color-field">
+      <legend>Colour</legend>
+      <div className="color-field-row">
+        <AgentSplat agent={{ id: seed, name: name || 'New agent', color: value }} className="splat-lg" />
+        <div className="color-swatches" role="radiogroup" aria-label="Colour">
+          {AGENT_COLORS.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={c} title={c}
+              className={`color-swatch${value === c ? ' on' : ''}`} style={{ background: c }} onClick={() => onChange(c)} />
+          ))}
+          <label className={`color-swatch color-custom${custom ? ' on' : ''}`} title="Pick any colour" style={custom ? { background: value } : undefined}>
+            <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Custom colour" />
+          </label>
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
 /** Hire a new agent, or edit an existing one when `agent` is given. */
 export function AgentForm({ open, onClose, agent, deptId }: { open: boolean; onClose: () => void; agent?: Agent; deptId?: string }) {
   return (
@@ -74,6 +98,7 @@ function AgentFormBody({ onClose, agent, deptId }: { onClose: () => void; agent?
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const [name, setName] = useState(agent?.name ?? '');
+  const [color, setColor] = useState(() => agent?.color ?? (agent ? fallbackAgentColor(agent.id) : randomAgentColor()));
   const [role, setRole] = useState(agent?.role ?? '');
   const [goal, setGoal] = useState(agent?.goal ?? '');
   const [backstory, setBackstory] = useState(agent?.backstory ?? '');
@@ -95,7 +120,7 @@ function AgentFormBody({ onClose, agent, deptId }: { onClose: () => void; agent?
 
   const save = useAction(async () => {
     const common: Omit<HireAgentInput, 'deptId'> = {
-      name: name.trim(), role: role.trim(), goal, backstory,
+      name: name.trim(), role: role.trim(), goal, backstory, color,
       reportsTo: reportsTo || null,
       providerBinding: cleanBinding(binding),
       model: model.trim() || null,
@@ -120,6 +145,7 @@ function AgentFormBody({ onClose, agent, deptId }: { onClose: () => void; agent?
       <div className="form-grid">
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} /></Field>
         <Field label="Role" hint="What this agent is, in a few words."><input value={role} onChange={(e) => setRole(e.target.value)} required placeholder="SEO specialist" /></Field>
+        <div className="field-wide"><ColorField value={color} onChange={setColor} name={name} seed={agent?.id} /></div>
         <Field label="Goal" wide hint="What the agent is trying to achieve."><textarea rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} /></Field>
         <Field label="Backstory" wide hint="Experience and working style that shape how it behaves."><textarea rows={3} value={backstory} onChange={(e) => setBackstory(e.target.value)} /></Field>
         <Field label="Department">

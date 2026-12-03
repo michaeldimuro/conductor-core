@@ -16,9 +16,9 @@ import { MemoryTab } from './MemoryTab.js';
 import { RunsTab, TasksTab } from './RunsChat.js';
 import { ScorecardTab } from './ScorecardTab.js';
 import { Icon, type IconName } from '../../components/icons.js';
+import { AgentSplat } from '../../components/splat.js';
 import { SkillsTab } from './SkillsTab.js';
 import { describeAgent as describe, onOwner, useLiveRuns, useOpenIssues, useRecentlyDone } from '../../lib/work.js';
-import { initials } from '../setup/TeamStep.js';
 
 /** The full profile. Chat links back to the conversation, which is where opening an agent lands. */
 const TABS: ReadonlyArray<{ id: string; label: string; icon: IconName }> = [
@@ -114,7 +114,7 @@ function AgentBrief({ agent }: { agent: Agent }) {
   return (
     <section className={`agent-brief is-${d.state}`} aria-label="Status">
       <div className="agent-brief-now">
-        <span className={`avatar${d.state === 'working' ? ' avatar-live' : ''}`} aria-hidden="true">{initials(agent.name)}</span>
+        <AgentSplat agent={agent} working={d.state === 'working'} className="splat-md" />
         <p className={`team-line team-line-${d.state}`}>{d.line}</p>
         {d.to ? <Link className="btn btn-sm" to={d.to}>{d.state === 'working' ? 'Watch' : 'Open'}</Link> : null}
       </div>

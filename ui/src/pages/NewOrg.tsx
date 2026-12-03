@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../components/icons.js';
+import { AgentSplat } from '../components/splat.js';
 import { Button, ErrorNote, Field, Load, Panel } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import type { OrgBundle, Organization } from '../lib/api.js';
 import { setQueryData, useAction, useQuery } from '../lib/query.js';
 import { useOrgs } from '../lib/org.js';
 import { SETUP_STEPS, saveOnboarding } from '../lib/setup.js';
-import { initials } from './setup/TeamStep.js';
 
 type Mode = 'template' | 'blank' | 'import';
 
@@ -98,7 +98,7 @@ export function NewOrg() {
                       </span>
                       <span className="muted template-card-desc">{t.description}</span>
                       <span className="avatar-stack" aria-label={`${agents.length} agents`}>
-                        {agents.slice(0, 6).map((a) => <span key={a.name} className="avatar avatar-sm" title={`${a.name}, ${a.role}`}>{initials(a.name)}</span>)}
+                        {agents.slice(0, 6).map((a) => <AgentSplat key={a.name} agent={a} className="splat-sm" title={`${a.name}, ${a.role}`} />)}
                         {agents.length > 6 ? <span className="avatar avatar-sm avatar-more">+{agents.length - 6}</span> : null}
                       </span>
                       <span className="template-depts">

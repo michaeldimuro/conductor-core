@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon, type IconName } from './icons.js';
+import { AgentSplat } from './splat.js';
 import { Markdown } from './markdown.js';
 import { api } from '../lib/api.js';
 import type { Agent } from '../lib/api.js';
@@ -132,7 +133,7 @@ export function LiveTurn({ agent }: { agent: Agent }) {
   }, [org.id, agent.id]);
   return (
     <li className="chat-turn chat-agent chat-live" aria-busy="true">
-      <span className="chat-meta"><span className="avatar avatar-agent"><Icon name="agent" size={13} /></span><strong>{agent.name}</strong><span className="muted">working…</span></span>
+      <span className="chat-meta"><AgentSplat agent={agent} working className="splat-xs" /><strong>{agent.name}</strong><span className="muted">working…</span></span>
       {runId ? <LiveSteps orgId={org.id} runId={runId} /> : <div className="muted chat-working"><Icon name="spinner" size={14} className="spin" />Thinking…</div>}
     </li>
   );

@@ -157,6 +157,7 @@ export function exportOrg(ctx: Ctx, orgId: string): OrgBundle {
       slug: a.slug,
       name: a.name,
       role: a.role,
+      color: a.color,
       goal: a.goal,
       backstory: a.backstory,
       deptId: a.deptId,

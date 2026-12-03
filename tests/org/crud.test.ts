@@ -4,6 +4,7 @@ import { createTestKernel, type TestKernel } from '../helpers/kernel.js';
 import { OWNER } from '../../src/contracts/types.js';
 import type { OrgContext } from '../../src/org/index.js';
 import { codeOf, recordEvents, setup } from './fakes.js';
+import { AGENT_COLORS } from '../../src/org/agent-colors.js';
 
 describe('org context: orgs, departments, agents', () => {
   let k: TestKernel;
@@ -112,6 +113,17 @@ describe('org context: orgs, departments, agents', () => {
     // dept: created + lead set
     expect(org.listRevisions(acme.id, 'dept', dept.id)).toHaveLength(2);
     expect(org.listRevisions(acme.id, 'agent', agent!.id)).toHaveLength(1);
+  });
+
+  it('gives each hire a palette colour unless one is chosen, and lets it change', () => {
+    const acme = org.createOrg({ name: 'Acme' }, OWNER);
+    const eng = org.createDept(acme.id, { name: 'Engineering' }, OWNER);
+    const ada = org.hireAgent(acme.id, { deptId: eng.id, name: 'Ada', role: 'Engineer' }, OWNER).agent!;
+    expect(AGENT_COLORS).toContain(ada.color);
+    const bo = org.hireAgent(acme.id, { deptId: eng.id, name: 'Bo', role: 'Engineer', color: '#ABCDEF' }, OWNER).agent!;
+    expect(bo.color).toBe('#abcdef');
+    expect(org.updateAgent(acme.id, ada.id, { color: '#123456' }, OWNER).color).toBe('#123456');
+    expect(codeOf(() => org.updateAgent(acme.id, ada.id, { color: 'red' }, OWNER))).toBe('validation');
   });
 
   it('rejects self-reports and reporting cycles; validates lead and dept ownership', () => {
