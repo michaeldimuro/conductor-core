@@ -82,7 +82,25 @@ The primary user is a solo founder or operator who runs several ventures from on
 
 ### Install
 
-Install from the `.pkg` installer or the Homebrew formula (see [docs/install.md](docs/install.md)), or run it from source:
+One line, no `sudo`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/michaeldimuro/conductor-core/main/scripts/install.sh | bash
+```
+
+The installer checks for macOS, `git` and Node.js 22+, and offers to install Node with Homebrew if it is missing. It builds Conductor into `~/.local/share/conductor`, puts `conductor` and `conductord` in `~/.local/bin` (adding that to your `PATH` if needed), and runs `conductor install` to start the daemon. Your data in `~/.conductor` is never touched. Re-run the same command to upgrade.
+
+Pass options after `bash -s --`, for example `... | bash -s -- --no-start`:
+
+| Option | Effect |
+| --- | --- |
+| `--ref <branch\|tag>` | Install a specific branch or release tag (default `main`) |
+| `--no-start` | Install the commands only; start the daemon later with `conductor install` |
+| `--no-modify-path` | Leave your shell profile alone |
+| `--yes` | Accept prompts, such as installing Node with Homebrew |
+| `--uninstall` | Stop the daemon, then remove the app and commands (keeps `~/.conductor`) |
+
+You can also install from the `.pkg` installer or the Homebrew formula (see [docs/install.md](docs/install.md)), or run it from source:
 
 ```sh
 git clone https://github.com/michaeldimuro/conductor-core.git
@@ -93,6 +111,8 @@ npm link            # puts `conductor` and `conductord` on your PATH
 ```
 
 ### First run
+
+The one-line installer already ran `conductor install`; with any other install method, start there:
 
 ```sh
 conductor install      # write and load the LaunchAgent; waits until the daemon answers
@@ -458,7 +478,7 @@ config/              tsconfig, ESLint, Vitest and Drizzle configs
 docs/                install, headless mode, adapter plugin guides
 examples/adapters/   a complete example adapter plugin
 packaging/           .pkg and Homebrew templates and installer scripts
-scripts/             build, asset copy and packaging scripts
+scripts/             build, asset copy and packaging scripts, and the one-line installer (install.sh)
 spec/prd.md          architecture & product requirements
 src/
   adapters/          provider adapters, plugin registry, SDK, pricing, fallback chains

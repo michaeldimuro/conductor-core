@@ -7,6 +7,22 @@ Conductor is distributed for macOS in two forms: an installer package (`.pkg`) a
 
 Neither form starts anything. The daemon is started, and set to start at every login, by `conductor install`, which you run once as the user who will own the agents.
 
+## Install with one line
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/michaeldimuro/conductor-core/main/scripts/install.sh | bash
+```
+
+`scripts/install.sh` needs no administrator password. It:
+
+1. checks for macOS, `git` and Node.js 22+, and offers `brew install node` when Node is missing or too old;
+2. clones the repository at `main` (or `--ref <branch|tag>`), runs `npm ci` and `npm run build`, and packs the result with `npm pack`, so it ships the same files as the `.pkg` and the formula;
+3. installs that tree with production dependencies from the lockfile into `~/.local/share/conductor` (`CONDUCTOR_INSTALL_DIR`), and records the version and commit in `install.json` there;
+4. writes `conductor` and `conductord` launchers to `~/.local/bin` (`CONDUCTOR_BIN_DIR`), and adds that directory to `~/.zshrc` or `~/.bash_profile` if it is not already on your `PATH` (`--no-modify-path` skips this);
+5. runs `conductor install` (`--no-start` skips this).
+
+Re-running the command upgrades in place and re-runs `conductor install`, which also picks up a changed `node`. `... | bash -s -- --uninstall` runs `conductor uninstall` and removes the application and the two launchers. Your data stays, as listed under [Uninstall](#uninstall).
+
 ## Requirements
 
 - macOS on the architecture the package was built for. The `.pkg` file name carries it (`conductor-<version>-arm64.pkg`); the installer refuses the other architecture.
