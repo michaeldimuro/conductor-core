@@ -172,7 +172,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
   .rail-nav a { min-height: 40px; }
   .rail-agents a { min-height: 38px; }
   .rail-foot-btn { min-height: 40px; }
-  .strip { padding: 0 10px 0 6px; padding-top: env(safe-area-inset-top); gap: 6px; height: auto; min-height: 54px; }
+  /* Solid and sticky on phones: iOS Safari tints the status bar with a top-pinned bar's colour instead of drawing its blurred edge fade. */
+  .strip { position: sticky; top: 0; padding: 0 10px 0 6px; padding-top: env(safe-area-inset-top); gap: 6px; height: auto; min-height: 54px; background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .strip-menu { display: inline-grid; }
   .strip-org { display: block; font: 500 16px var(--font-head); letter-spacing: -0.025em; flex: 1 1 auto; }
   .strip-lamps { flex: 0 0 auto; gap: 10px; font-size: 12px; }

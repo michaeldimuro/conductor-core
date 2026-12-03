@@ -126,8 +126,8 @@
   }
   .convo-head {
     gap: 2px; padding: calc(6px + env(safe-area-inset-top)) 50px 6px 4px; min-height: 56px;
-    background: var(--chrome); border-bottom: 1px solid var(--line);
-    -webkit-backdrop-filter: saturate(1.4) blur(12px); backdrop-filter: saturate(1.4) blur(12px);
+    /* Solid, like the phone strip: a translucent top bar lets iOS Safari draw its blurred edge fade over the status bar. */
+    background: var(--bg); border-bottom: 1px solid var(--line);
   }
   .convo-head .btn { min-width: 40px; min-height: 40px; justify-content: center; }
   .convo-back { padding: 0; }
