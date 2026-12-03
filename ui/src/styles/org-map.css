@@ -29,6 +29,9 @@ button.orgmap-card:hover .orgmap-avatar .splat, .orgmap-card.is-selected .orgmap
 .orgmap-flag { position: absolute; right: 0; bottom: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
 .orgmap-flag .status { gap: 0; }
 .orgmap-you { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 16px; background: var(--accent-fill); color: var(--accent-ink); }
+.orgmap-folder { display: grid; place-items: center; flex: none; width: 50px; height: 50px; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--ink-2); }
+.orgmap-card.is-quiet .orgmap-folder { opacity: 0.55; }
+.orgmap-charter { margin: 0; font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .orgmap-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/1.3 var(--font-head); letter-spacing: -0.01em; color: var(--ink); }
 .orgmap-role { max-width: 100%; font-size: 12.5px; line-height: 1.35; color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .orgmap-card.is-quiet .orgmap-name { color: var(--ink-2); }

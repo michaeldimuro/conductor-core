@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Agent, OrgChartNode } from '../lib/api.js';
+import type { Agent, Department, OrgChartNode } from '../lib/api.js';
 import { describeCron, money } from '../lib/format.js';
 import { autonomyName, useOrg } from '../lib/org.js';
 import { useLiveRuns } from '../lib/work.js';
@@ -22,9 +22,17 @@ const MIN_K = 0.25;
 const MAX_K = 2;
 const ROOT = '__you__';
 
+/** What the map draws under you: agents in reporting lines, or departments with their members. */
+export type MapNode =
+  | { kind: 'agent'; id: string; agent: Agent; department?: Department; isLead: boolean; reports: MapNode[] }
+  | { kind: 'dept'; id: string; dept: Department; reports: MapNode[] };
+
+export const fromChart = (ns: OrgChartNode[]): MapNode[] =>
+  ns.map((n) => ({ kind: 'agent', id: n.agent.id, agent: n.agent, department: n.department, isLead: n.isLead, reports: fromChart(n.reports) }));
+
 interface Placed {
   id: string;
-  node: OrgChartNode | null; // null for the owner at the top
+  node: MapNode | null; // null for the owner at the top
   parent: string | null;
   x: number; // centre
   y: number; // top
@@ -34,12 +42,13 @@ interface Placed {
 
 interface Layout { placed: Placed[]; byId: Map<string, Placed>; width: number; height: number }
 
-const countAll = (n: OrgChartNode): number => n.reports.reduce((s, r) => s + 1 + countAll(r), 0);
+/** Agents below a node (departments are groupings, not people, so they don't count). */
+const countAll = (ns: MapNode[]): number => ns.reduce((s, r) => s + (r.kind === 'agent' ? 1 : 0) + countAll(r.reports), 0);
 
 /** A tidy top-down tree: every leaf gets a column, every parent sits centred over its reports. */
-function layout(roots: OrgChartNode[], collapsed: Set<string>): Layout {
-  interface T { id: string; node: OrgChartNode | null; reports: OrgChartNode[] }
-  const kids = (t: T): T[] => (collapsed.has(t.id) ? [] : t.reports.map((r) => ({ id: r.agent.id, node: r, reports: r.reports })));
+function layout(roots: MapNode[], collapsed: Set<string>): Layout {
+  interface T { id: string; node: MapNode | null; reports: MapNode[] }
+  const kids = (t: T): T[] => (collapsed.has(t.id) ? [] : t.reports.map((r) => ({ id: r.id, node: r, reports: r.reports })));
   const widths = new Map<string, number>();
   const width = (t: T): number => {
     const ks = kids(t);
@@ -61,7 +70,7 @@ function layout(roots: OrgChartNode[], collapsed: Set<string>): Layout {
       x += widths.get(k.id)! + GAP;
     }
     const cx = centres.length ? (centres[0]! + centres[centres.length - 1]!) / 2 : left + SLOT / 2;
-    placed.push({ id: t.id, node: t.node, parent, x: cx + PAD, y: depth * LEVEL + PAD, direct: t.reports.length, total: t.node ? countAll(t.node) : t.reports.reduce((s, r) => s + 1 + countAll(r), 0) });
+    placed.push({ id: t.id, node: t.node, parent, x: cx + PAD, y: depth * LEVEL + PAD, direct: t.reports.length, total: countAll(t.reports) });
     return cx;
   };
   put(root, 0, 0, null);
@@ -80,7 +89,7 @@ const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
 interface View { x: number; y: number; k: number }
 
 /** The org chart as a map: drag or scroll to move, pinch or ⌘/Ctrl-scroll to zoom, badges fold a branch away. */
-export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a: Agent) => ReactNode }) {
+export function OrgMap({ nodes, actions, deptActions }: { nodes: MapNode[]; actions: (a: Agent) => ReactNode; deptActions?: (d: Department) => ReactNode }) {
   const { org, base } = useOrg();
   const navigate = useNavigate();
   const runs = useLiveRuns(org.id);
@@ -93,6 +102,16 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
   const vp = useRef<HTMLDivElement>(null);
   const lay = useMemo(() => layout(nodes, collapsed), [nodes, collapsed]);
   const sel = selected ? lay.byId.get(selected) ?? null : null;
+  // Everyone on the map, and who reports to whom, read from the agents themselves so it holds in either view.
+  const full = useMemo(() => layout(nodes, new Set()), [nodes]);
+  const people = useMemo(() => {
+    const byId = new Map<string, Agent>();
+    const walk = (ns: MapNode[]) => ns.forEach((n) => { if (n.kind === 'agent') byId.set(n.id, n.agent); walk(n.reports); });
+    walk(nodes);
+    const reports = new Map<string, Agent[]>();
+    for (const a of byId.values()) if (a.reportsTo) reports.set(a.reportsTo, [...(reports.get(a.reportsTo) ?? []), a]);
+    return { byId, reports };
+  }, [nodes]);
 
   // The chain from the owner down to the selected agent, so its reporting line lights up.
   const lit = useMemo(() => {
@@ -221,7 +240,7 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
   const setAll = (fold: boolean) => {
     const ids = new Set<string>();
     if (fold) {
-      const walk = (ns: OrgChartNode[]) => ns.forEach((n) => { if (n.reports.length) { ids.add(n.agent.id); walk(n.reports); } });
+      const walk = (ns: MapNode[]) => ns.forEach((n) => { if (n.reports.length) { ids.add(n.id); walk(n.reports); } });
       walk(nodes);
     }
     setCollapsed(ids);
@@ -246,10 +265,12 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
     if (fn && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); fn(); }
   };
 
-  // Choosing someone from the details card unfolds their branch if needed and brings them into view.
+  // Choosing someone from the details card unfolds whatever hides them and brings them into view.
   const reveal = useRef<string | null>(null); // the selection last brought into view
   const pick = (id: string) => {
-    if (sel && collapsed.has(sel.id)) setCollapsed((c) => { const n = new Set(c); n.delete(sel.id); return n; });
+    const up: string[] = [];
+    for (let p = full.byId.get(id); p?.parent; p = full.byId.get(p.parent)) up.push(p.parent);
+    if (up.some((u) => collapsed.has(u))) setCollapsed((c) => new Set([...c].filter((x) => !up.includes(x))));
     setSelected(id);
   };
   // Whoever is selected stays in sight: clear of the details card (beside it on wide screens, above it on phones).
@@ -267,6 +288,7 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
     }
   }, [lay, selected, view, move]);
 
+  const close = () => { setSelected(null); vp.current?.focus(); };
   const grid = 24 * view.k;
   const anyFolded = collapsed.size > 0;
 
@@ -285,7 +307,9 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
         </svg>
         {lay.placed.map((p) => {
           const folded = collapsed.has(p.id);
-          const a = p.node?.agent;
+          const n = p.node;
+          const a = n?.kind === 'agent' ? n.agent : undefined;
+          const d = n?.kind === 'dept' ? n.dept : undefined;
           return (
             <div key={p.id} className="orgmap-node" style={{ transform: `translate(${p.x - SLOT / 2}px, ${p.y}px)`, width: SLOT }}>
               {a ? (
@@ -300,6 +324,14 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
                   <span className="orgmap-name">{a.name}</span>
                   <span className="orgmap-role">{a.role}</span>
                 </button>
+              ) : d ? (
+                <button type="button" className={`orgmap-card${selected === d.id ? ' is-selected' : ''}${d.status === 'archived' ? ' is-quiet' : ''}`}
+                  aria-pressed={selected === d.id} aria-label={`${d.name} department`}
+                  onClick={tap(() => setSelected(selected === d.id ? null : d.id))}>
+                  <span className="orgmap-avatar"><span className="orgmap-folder"><Icon name="dept" size={22} /></span></span>
+                  <span className="orgmap-name">{d.name}</span>
+                  <span className="orgmap-role">{d.status === 'archived' ? 'Archived' : p.total === 0 ? 'Nobody yet' : `${p.total} ${p.total === 1 ? 'agent' : 'agents'}`}</span>
+                </button>
               ) : (
                 <div className="orgmap-card orgmap-owner">
                   <span className="orgmap-avatar"><span className="orgmap-you"><Icon name="user" size={24} /></span></span>
@@ -310,7 +342,7 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
               {p.direct > 0 ? (
                 <button type="button" className={`orgmap-badge${folded ? ' is-folded' : ''}`} style={{ top: BADGE_TOP, width: BADGE, height: BADGE }}
                   aria-expanded={!folded} title={folded ? `Show ${p.total} hidden` : `Hide ${p.total} below`}
-                  aria-label={`${folded ? 'Show' : 'Hide'} ${p.total} ${p.total === 1 ? 'agent' : 'agents'} under ${a?.name ?? 'you'}`}
+                  aria-label={`${folded ? 'Show' : 'Hide'} ${p.total} ${p.total === 1 ? 'agent' : 'agents'} under ${a?.name ?? d?.name ?? 'you'}`}
                   onClick={tap(() => toggle(p.id))}>
                   {p.total}
                 </button>
@@ -332,21 +364,28 @@ export function OrgMap({ nodes, actions }: { nodes: OrgChartNode[]; actions: (a:
       </div>
       <p className="orgmap-hint" aria-hidden>Drag to move · pinch or ⌘-scroll to zoom · double-click to open</p>
 
-      {sel?.node ? (
-        <Detail key={sel.id} n={sel.node} total={sel.total} parent={sel.parent ? lay.byId.get(sel.parent)?.node?.agent ?? null : null}
-          working={working.has(sel.id)} onClose={() => { setSelected(null); vp.current?.focus(); }}
-          onPick={pick} actions={actions} />
+      {sel?.node?.kind === 'agent' ? (
+        <Detail key={sel.id} n={sel.node} people={people} working={working.has(sel.id)} onClose={close} onPick={pick} actions={actions} />
+      ) : sel?.node?.kind === 'dept' ? (
+        <DeptDetail key={sel.id} d={sel.node.dept} members={sel.node.reports.flatMap((m) => (m.kind === 'agent' ? [m.agent] : []))}
+          lead={sel.node.dept.leadAgentId ? people.byId.get(sel.node.dept.leadAgentId) : undefined} onClose={close} onPick={pick} actions={deptActions} />
       ) : null}
     </div>
   );
 }
 
-function Detail({ n, total, parent, working, onClose, onPick, actions }: {
-  n: OrgChartNode; total: number; parent: Agent | null; working: boolean;
+type People = { byId: Map<string, Agent>; reports: Map<string, Agent[]> };
+
+function Detail({ n, people, working, onClose, onPick, actions }: {
+  n: Extract<MapNode, { kind: 'agent' }>; people: People; working: boolean;
   onClose: () => void; onPick: (id: string) => void; actions: (a: Agent) => ReactNode;
 }) {
   const { base } = useOrg();
   const a = n.agent;
+  const parent = a.reportsTo ? people.byId.get(a.reportsTo) ?? null : null;
+  const direct = people.reports.get(a.id) ?? [];
+  const below = (id: string): number => (people.reports.get(id) ?? []).reduce((s, r) => s + 1 + below(r.id), 0);
+  const total = below(a.id);
   return (
     <aside className="orgmap-detail" aria-label={`${a.name} details`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
       <header className="orgmap-detail-head">
@@ -365,24 +404,56 @@ function Detail({ n, total, parent, working, onClose, onPick, actions }: {
       </div>
       <dl className="orgmap-facts">
         <div><dt><Icon name="reports" size={13} />Reports to</dt><dd>{parent ? <button type="button" className="link-button" onClick={() => onPick(parent.id)}>{parent.name}</button> : 'You'}</dd></div>
-        <div><dt><Icon name="agents" size={13} />Team</dt><dd>{n.reports.length === 0 ? 'No reports' : `${n.reports.length} direct${total > n.reports.length ? `, ${total} in all` : ''}`}</dd></div>
+        <div><dt><Icon name="agents" size={13} />Team</dt><dd>{direct.length === 0 ? 'No reports' : `${direct.length} direct${total > direct.length ? `, ${total} in all` : ''}`}</dd></div>
         <div><dt><Icon name="gauge" size={13} />Autonomy</dt><dd>{autonomyName(a.autonomyLevel)}</dd></div>
         <div><dt><Icon name="time" size={13} />Heartbeat</dt><dd>{a.heartbeatCron ? describeCron(a.heartbeatCron).text : 'None'}</dd></div>
         <div><dt><Icon name="budget" size={13} />Budget</dt><dd>{a.budgetUsd == null ? 'No cap' : `${money(a.budgetUsd)} a month`}</dd></div>
       </dl>
-      {n.reports.length > 0 ? (
-        <div className="orgmap-reports">
-          {n.reports.map((r) => (
-            <button key={r.agent.id} type="button" className="orgmap-report" onClick={() => onPick(r.agent.id)} title={r.agent.role}>
-              <AgentSplat agent={r.agent} className="splat-sm" /><span className="truncate">{r.agent.name}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <People list={direct} onPick={onPick} />
       <div className="orgmap-detail-actions">
         {actions(a) ?? null}
         <Link className="btn btn-primary btn-sm" to={`${base}/agents/${a.slug}`}>Open profile<Icon name="right" size={14} /></Link>
       </div>
+    </aside>
+  );
+}
+
+function People({ list, onPick }: { list: Agent[]; onPick: (id: string) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <div className="orgmap-reports">
+      {list.map((r) => (
+        <button key={r.id} type="button" className="orgmap-report" onClick={() => onPick(r.id)} title={r.role}>
+          <AgentSplat agent={r} className="splat-sm" /><span className="truncate">{r.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DeptDetail({ d, members, lead, onClose, onPick, actions }: {
+  d: Department; members: Agent[]; lead?: Agent; onClose: () => void; onPick: (id: string) => void; actions?: (d: Department) => ReactNode;
+}) {
+  return (
+    <aside className="orgmap-detail" aria-label={`${d.name} details`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+      <header className="orgmap-detail-head">
+        <span className="orgmap-folder"><Icon name="dept" size={22} /></span>
+        <div className="orgmap-detail-title">
+          <strong className="agent-name">{d.name}</strong>
+          <span className="dim">{members.length === 0 ? 'Nobody works here yet' : `${members.length} ${members.length === 1 ? 'agent' : 'agents'}`}</span>
+        </div>
+        <button type="button" className="orgmap-tool" onClick={onClose} aria-label="Close details"><Icon name="close" /></button>
+      </header>
+      {d.status === 'archived' ? <div className="row row-tight"><Chip>Archived</Chip></div> : null}
+      <p className="prose dim orgmap-charter">{d.charter || 'No charter written yet.'}</p>
+      <dl className="orgmap-facts">
+        <div><dt><Icon name="reports" size={13} />Lead</dt><dd>{lead ? <button type="button" className="link-button" onClick={() => onPick(lead.id)}>{lead.name}</button> : 'None'}</dd></div>
+        <div><dt><Icon name="budget" size={13} />Budget</dt><dd>{d.budgetUsd == null ? 'No cap' : `${money(d.budgetUsd)} a month`}</dd></div>
+        <div><dt><Icon name="skills" size={13} />Shared skills</dt><dd>{d.sharedSkills.length}</dd></div>
+        <div><dt><Icon name="connectors" size={13} />Shared connectors</dt><dd>{d.sharedConnectors.length}</dd></div>
+      </dl>
+      <People list={members} onPick={onPick} />
+      {actions ? <div className="orgmap-detail-actions">{actions(d)}</div> : null}
     </aside>
   );
 }
