@@ -12,7 +12,7 @@ import {
   Lock, LogOut, Menu, MessageSquare, MessagesSquare, Monitor, Moon, Network, Paperclip, Pencil, Play, Plug, Plus, Power, Presentation,
   Radio, RefreshCw, ScrollText, Search, Send, Settings, ShieldCheck, SignalHigh, SignalLow, SignalMedium, Sparkles, Square, Sun,
   Target, Timer, Trash2, UserPlus, Users, Wallet, Webhook, Workflow, X, Zap,
-  AlignLeft, Archive, CalendarDays, ClipboardCheck, Database, Gauge, HardDrive, IdCard, Mail, Package, PackageCheck, Receipt, Rocket,
+  AlignLeft, Archive, CalendarClock, CalendarDays, ClipboardCheck, Database, Gauge, HardDrive, IdCard, Mail, Package, PackageCheck, Receipt, Rocket,
   Pause, Filter, Server, Shield, SlidersHorizontal, Smartphone, Tag, TrendingUp, Upload, UserCheck, UserMinus, UserRound, Wrench,
   AudioLines, Headphones, Mic, MicOff, PhoneOff, Volume2, VolumeX,
   AppWindow, Puzzle, ImageIcon, Pin, Reply,
@@ -59,7 +59,7 @@ export function Icon({ name, size = 16, className, strokeWidth = 1.75 }: { name:
 /* ── Issue status and priority: shape and color both carry the meaning ── */
 
 const STATUS_ICON: Record<string, Svg> = {
-  backlog: CircleDashed, todo: Circle, in_progress: CircleDotDashed, in_review: Eye, done: CircleCheck, blocked: Ban, cancelled: CircleX,
+  backlog: CircleDashed, todo: Circle, in_progress: CircleDotDashed, in_review: Eye, done: CircleCheck, blocked: Ban, scheduled: CalendarClock, cancelled: CircleX,
 };
 
 /** The issue-status glyph (backlog ◌, todo ○, in progress ◔, review, done ✓, blocked, cancelled). */

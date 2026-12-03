@@ -242,6 +242,8 @@ export interface CreateIssueInput {
   assigneeAgentId?: string | null;
   reviewerAgentId?: string | null;
   status?: IssueStatus;
+  /** With status blocked or scheduled: what it waits on (a scheduled issue's `waiting_until:` time, see work/waits). */
+  blockedReason?: string | null;
   priority?: number;
   parentIssueId?: string | null;
   blockedBy?: string[];

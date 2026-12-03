@@ -31,9 +31,9 @@ export function routineRoutes(app: FastifyInstance, s: Services): void {
     const now = s.kernel.clock.now();
     const agents = s.org.listAgents(orgId).filter((a) => a.status !== 'terminated' && !!a.heartbeatCron);
     const queued = pendingRunAt([...agents.map((a) => `hb:${a.id}`), ...SYSTEM_SCHEDULE.map((j) => `sys:${j.key}`)]);
-    const blocked = s.kernel.db.select().from(issues).where(and(eq(issues.orgId, orgId), eq(issues.status, 'blocked'))).all();
+    const scheduled = s.kernel.db.select().from(issues).where(and(eq(issues.orgId, orgId), eq(issues.status, 'scheduled'))).all();
     const waitingIssues: ScheduleOverview['waitingIssues'] = [];
-    for (const i of blocked) {
+    for (const i of scheduled) {
       const w = parseWait(i.blockedReason);
       if (w.kind === 'until') waitingIssues.push({ issueId: i.id, number: i.number, title: i.title, assigneeAgentId: i.assigneeAgentId, until: w.until, note: w.note });
     }

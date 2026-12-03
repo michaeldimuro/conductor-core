@@ -57,7 +57,7 @@ export function RunsTab({ agent }: { agent: Agent }) {
   );
 }
 
-const OPEN_TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'] as const;
+const OPEN_TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled'] as const;
 
 /** Issues assigned to the agent: the other way to talk to it, for work that should be tracked. */
 export function AgentTasks({ agent, all, onAssign }: { agent: Agent; all?: boolean; onAssign: () => void }) {

@@ -11,7 +11,7 @@ import { activeGoalOfAgent, ensureDefaultGoal, getGoal } from './goals.js';
 import { getProject } from './projects.js';
 import { actingAgent, assertCanAssign, assertCanTouch, assertMayCreateIssues } from './permissions.js';
 import { issueFilter, issueInput, issuePatch } from './schemas.js';
-import { CREATABLE_STATUSES, assertTransition, isClosed, statusForNewHolder } from './status.js';
+import { CREATABLE_STATUSES, assertTransition, isClosed, isParked, settleWaitStatus, statusForNewHolder } from './status.js';
 
 /**
  * True when every issue listed in `issues.blocked_by` is closed (done, or
@@ -138,10 +138,13 @@ export function createIssue(
       creatorAgentId: agent?.id ?? null,
     });
 
-    const status: IssueStatus = input.status ?? (assigneeId ? 'todo' : 'backlog');
-    if (!(CREATABLE_STATUSES as readonly IssueStatus[]).includes(status)) {
-      throw invalid(`an issue cannot be created as ${status}`, { allowed: CREATABLE_STATUSES });
+    const asked: IssueStatus = input.status ?? (assigneeId ? 'todo' : 'backlog');
+    if (!(CREATABLE_STATUSES as readonly IssueStatus[]).includes(asked)) {
+      throw invalid(`an issue cannot be created as ${asked}`, { allowed: CREATABLE_STATUSES });
     }
+    // A reason belongs only to a parked issue; a date wait makes it scheduled (see settleWaitStatus).
+    const blockedReason = isParked(asked) ? (input.blockedReason ?? null) : null;
+    const status = isParked(asked) ? settleWaitStatus(asked, blockedReason) : asked;
 
     // Per-org sequence: read-max + insert inside the IMMEDIATE transaction, so no two writers share a number.
     const last = ctx.kernel.db
@@ -167,6 +170,7 @@ export function createIssue(
         creatorKind: actor.kind,
         creatorId: actor.id ?? null,
         status,
+        blockedReason,
         priority: input.priority ?? 2,
         parentIssueId: parent?.id ?? null,
         blockedBy,
@@ -240,7 +244,7 @@ export function applyChanges(
   const nextStatus = (statusChanged ? set.status : issue.status) as IssueStatus;
   if (statusChanged) {
     set.closedAt = isClosed(nextStatus) ? ctx.now() : null;
-    if (issue.status === 'blocked' && changes.blockedReason === undefined && issue.blockedReason !== null) {
+    if (isParked(issue.status) && changes.blockedReason === undefined && issue.blockedReason !== null) {
       set.blockedReason = null;
     }
   }
@@ -340,6 +344,15 @@ export function updateIssue(
         if (status === undefined) status = statusForNewHolder(issue, patch.assigneeAgentId);
       }
       changes.assigneeAgentId = patch.assigneeAgentId;
+    }
+    // A date wait is Scheduled, not Blocked: settle the status against the reason it will carry
+    // (a parked issue that moves on without a new reason drops its old one, see applyChanges).
+    const nextStatus = status ?? issue.status;
+    const leaving = nextStatus !== issue.status && isParked(issue.status);
+    const reason = patch.blockedReason !== undefined ? patch.blockedReason : leaving ? null : issue.blockedReason;
+    if (isParked(nextStatus)) {
+      const settled = settleWaitStatus(nextStatus, reason);
+      if (settled !== nextStatus || status !== undefined) status = settled;
     }
     if (status !== undefined && status !== issue.status) {
       assertTransition(issue.status, status);

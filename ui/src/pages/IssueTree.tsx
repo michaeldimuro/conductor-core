@@ -48,7 +48,7 @@ function Row({ node, depth, dir, open, toggle }: { node: IssueNode<Issue>; depth
   const r = node.rollup;
   const expandable = node.children.length > 0;
   const expanded = expandable && open.has(i.id);
-  const reason = i.status === 'blocked' && i.blockedReason ? blockedText(i.blockedReason) : '';
+  const reason = (i.status === 'blocked' || i.status === 'scheduled') && i.blockedReason ? blockedText(i.blockedReason) : '';
   const counted = r.total - r.cancelled;
   const tip = [`${STATUS_LABEL[i.status]}: ${i.title}`, reason].filter(Boolean).join('\n\n');
   return (

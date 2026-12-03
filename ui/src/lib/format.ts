@@ -62,7 +62,7 @@ export function blockedText(reason: string): string {
   switch (w.kind) {
     case 'owner': return `Needs you: ${w.ask}`;
     case 'agent': return `Waiting on @${w.agent}`;
-    case 'until': return `Waiting until ${dateTime(w.until)}`;
+    case 'until': return `Resumes ${dateTime(w.until)}`;
     case 'approval': return `Waiting on ${w.approvalIds.length === 1 ? 'an approval' : `${w.approvalIds.length} approvals`}`;
     case 'external': return w.note ? `Waiting on: ${one(w.note, 100)}` : 'Waiting on something outside the company';
     case 'system': return w.note ? `${humanize(w.reason)}: ${one(w.note)}` : humanize(w.reason);

@@ -15,6 +15,7 @@
 .column-in_progress, .column-done { --col: var(--go); }
 .column-in_review { --col: var(--warn); }
 .column-blocked { --col: var(--stop); }
+.column-scheduled { --col: var(--violet); }
 .column-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px; display: grid; gap: 10px; align-content: start; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .column-empty { padding: 18px 4px; text-align: center; color: var(--ink-3); font: 500 12px/1.4 var(--font-ui); }
 .cards { display: grid; gap: 10px; }
@@ -32,6 +33,7 @@
 .card-title { color: var(--ink); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 a.card-title:hover { color: var(--accent); }
 .card-blocked { color: var(--stop); font-size: 12.5px; }
+.card-scheduled { color: var(--violet); font-size: 12.5px; }
 .card-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .card-controls select { min-height: 28px; padding: 2px 8px; font-size: 12px; background: var(--panel); border-color: var(--line-soft); color: var(--ink-2); border-radius: 8px; }
 .board-jump { display: none; }

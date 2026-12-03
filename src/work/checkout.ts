@@ -7,7 +7,7 @@ import { invalid } from '../shared/errors.js';
 import { parse, type WorkCtx } from './context.js';
 import { BLOCKERS_DONE_SQL, applyChanges, getIssue, type IssueChanges } from './issues.js';
 import { runIdText } from './schemas.js';
-import { WORKABLE_STATUSES, canTransition, isClosed } from './status.js';
+import { WORKABLE_STATUSES, canTransition, isClosed, isParked, settleWaitStatus } from './status.js';
 
 const runActor = (runId: string): Actor => ({ kind: 'system', id: 'conductor', runId });
 
@@ -62,11 +62,13 @@ export function release(
     const issue = getIssue(ctx, orgId, issueId);
     if (issue.checkoutLock !== runId) return;
     const changes: IssueChanges = { checkoutLock: null, checkoutAt: null };
-    if (to?.status && to.status !== issue.status && !isClosed(issue.status) && canTransition(issue.status, to.status)) {
-      changes.status = to.status;
+    // A release onto a date wait parks the issue as scheduled (see settleWaitStatus).
+    const wanted = to?.status === 'blocked' && to.blockedReason !== undefined ? settleWaitStatus('blocked', to.blockedReason) : to?.status;
+    if (wanted && wanted !== issue.status && !isClosed(issue.status) && canTransition(issue.status, wanted)) {
+      changes.status = wanted;
     }
     const finalStatus = changes.status ?? issue.status;
-    if (to?.blockedReason !== undefined && finalStatus === 'blocked') changes.blockedReason = to.blockedReason;
+    if (to?.blockedReason !== undefined && isParked(finalStatus)) changes.blockedReason = to.blockedReason;
     applyChanges(ctx, issue, changes, runActor(runId), { action: 'issue.released', data: { runId } });
   });
 }

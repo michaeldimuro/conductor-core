@@ -196,6 +196,7 @@ describe('stale-work sweep', () => {
     const issue = r.work.createIssue(r.acme.id, { title: 'Run the drill', assigneeAgentId: r.ada.id }, OWNER);
     const until = r.k.clock.now() + 50 * HOUR;
     r.work.updateIssue(r.acme.id, issue.id, { status: 'blocked', blockedReason: formatWait({ kind: 'until', until, note: 'Drill window Friday.' }) }, SYSTEM);
+    expect(r.work.getIssue(r.acme.id, issue.id).status).toBe('scheduled');
     r.k.clock.advance(49 * HOUR);
     expect(r.sweep()).toEqual({ nudged: [], escalated: [], reopened: [] });
     r.k.clock.advance(HOUR);

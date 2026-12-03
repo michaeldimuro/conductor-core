@@ -72,10 +72,10 @@ export const AUTONOMY_LEVELS: ReadonlyArray<{ level: number; name: string; behav
 ];
 export const autonomyName = (level: number): string => AUTONOMY_LEVELS[level]?.name ?? `Level ${level}`;
 
-export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'] as const;
+export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'scheduled', 'cancelled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const STATUS_LABEL: Record<string, string> = {
-  backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done', blocked: 'Blocked', cancelled: 'Cancelled',
+  backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', in_review: 'In review', done: 'Done', blocked: 'Blocked', scheduled: 'Scheduled', cancelled: 'Cancelled',
 };
 export const PRIORITIES = ['Urgent', 'High', 'Normal', 'Low'] as const;
 export const priorityName = (p: number): string => PRIORITIES[p] ?? `P${p}`;

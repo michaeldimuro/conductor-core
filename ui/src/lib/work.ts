@@ -14,7 +14,7 @@ export { chainSize, holdingUp, plain } from './chain.js';
  * every screen ranks and words things the same way.
  */
 
-export const OPEN_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'] as const;
+export const OPEN_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled'] as const;
 
 /** Open issues of the organization, the base for "what is this holding up" and the mobile task list. */
 export function useOpenIssues(orgId: string): QueryResult<Issue[]> {

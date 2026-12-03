@@ -36,7 +36,7 @@ export interface IssueNode<T extends TreeIssue = TreeIssue> {
 
 const CLOSED = new Set(['done', 'cancelled']);
 /** Sibling order: work that needs eyes first, finished work last. */
-const STATUS_RANK: Record<string, number> = { blocked: 0, in_review: 1, in_progress: 2, todo: 3, backlog: 4, done: 5, cancelled: 6 };
+const STATUS_RANK: Record<string, number> = { blocked: 0, in_review: 1, in_progress: 2, todo: 3, scheduled: 4, backlog: 5, done: 6, cancelled: 7 };
 
 export const isClosed = (status: string): boolean => CLOSED.has(status);
 

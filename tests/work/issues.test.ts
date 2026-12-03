@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WorkService } from '../../src/contracts/org-work.js';
 import { OWNER, SYSTEM } from '../../src/contracts/types.js';
 import { createTestKernel, seedAgent, type TestKernel } from '../helpers/kernel.js';
+import { formatWait } from '../../src/work/waits.js';
 import { as, codeOf, recordEvents, seedCompany, setup, type Fixture } from './helpers.js';
 
 describe('work: goals and projects', () => {
@@ -179,6 +180,39 @@ describe('work: issues', () => {
     const backlog = work.createIssue(f.org.id, { title: 'Idea' }, OWNER);
     expect(codeOf(() => work.updateIssue(f.org.id, backlog.id, { status: 'done' }, OWNER))).toBe('conflict');
     expect(codeOf(() => work.updateIssue(f.org.id, backlog.id, { status: 'in_review' }, OWNER))).toBe('conflict');
+  });
+
+  it('keeps work that waits for a date apart from blocked work: it is scheduled', () => {
+    const issue = work.createIssue(f.org.id, { title: 'Launch post', assigneeAgentId: f.dev.id }, OWNER);
+    const friday = formatWait({ kind: 'until', until: Date.parse('2026-12-11T15:00:00Z'), note: 'After the launch.' });
+    const update = (patch: Parameters<WorkService['updateIssue']>[2]) => work.updateIssue(f.org.id, issue.id, patch, OWNER);
+
+    // Scheduled needs the time it resumes.
+    expect(codeOf(() => update({ status: 'scheduled' }))).toBe('validation');
+    expect(codeOf(() => update({ status: 'scheduled', blockedReason: 'waiting on vendor' }))).toBe('validation');
+    expect(update({ status: 'scheduled', blockedReason: friday })).toMatchObject({ status: 'scheduled', blockedReason: friday });
+    // Its reason can only be another date while it stays scheduled; other edits leave it be.
+    expect(codeOf(() => update({ blockedReason: 'waiting on vendor' }))).toBe('validation');
+    expect(update({ title: 'Launch post v2' })).toMatchObject({ status: 'scheduled', blockedReason: friday });
+
+    // A block on a date is a schedule, whoever sets it.
+    update({ status: 'todo' });
+    expect(work.getIssue(f.org.id, issue.id).blockedReason).toBeNull();
+    expect(update({ status: 'blocked', blockedReason: friday }).status).toBe('scheduled');
+
+    // From scheduled to a real block, and back to work.
+    expect(update({ status: 'blocked', blockedReason: 'waiting on vendor' })).toMatchObject({ status: 'blocked', blockedReason: 'waiting on vendor' });
+    expect(update({ status: 'scheduled', blockedReason: friday }).status).toBe('scheduled');
+    expect(update({ status: 'blocked' })).toMatchObject({ status: 'blocked', blockedReason: null });
+    expect(update({ status: 'scheduled', blockedReason: friday }).status).toBe('scheduled');
+    expect(update({ status: 'in_progress' })).toMatchObject({ status: 'in_progress', blockedReason: null });
+    expect(codeOf(() => update({ status: 'scheduled' }))).toBe('validation');
+
+    // Created scheduled: only with its date; a date block is created scheduled; others keep no reason.
+    expect(codeOf(() => work.createIssue(f.org.id, { title: 'Later', status: 'scheduled' }, OWNER))).toBe('validation');
+    expect(work.createIssue(f.org.id, { title: 'Later', status: 'scheduled', blockedReason: friday }, OWNER)).toMatchObject({ status: 'scheduled', blockedReason: friday });
+    expect(work.createIssue(f.org.id, { title: 'Later', status: 'blocked', blockedReason: friday }, OWNER).status).toBe('scheduled');
+    expect(work.createIssue(f.org.id, { title: 'Now', status: 'todo', blockedReason: friday }, OWNER)).toMatchObject({ status: 'todo', blockedReason: null });
   });
 
   it('lets human and system actors do anything', () => {

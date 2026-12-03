@@ -75,7 +75,7 @@ export function sweepStaleWork(k: Kernel, d: RuntimeDeps, wake: WakeFn, now = k.
   for (const org of d.org.listOrgs()) {
     if (d.governance.killSwitch.isEngaged(org.id)) continue;
     const open = k.db.select().from(issues)
-      .where(and(eq(issues.orgId, org.id), inArray(issues.status, ['todo', 'in_progress', 'in_review', 'blocked']))).all();
+      .where(and(eq(issues.orgId, org.id), inArray(issues.status, ['todo', 'in_progress', 'in_review', 'blocked', 'scheduled']))).all();
     for (const issue of open) {
       try {
         sweepIssue(issue);
@@ -89,18 +89,18 @@ export function sweepStaleWork(k: Kernel, d: RuntimeDeps, wake: WakeFn, now = k.
 
   function sweepIssue(issue: typeof issues.$inferSelect): void {
     if (issue.checkoutLock) return; // a run is on it right now
-    if (issue.status === 'blocked') return sweepWait(issue);
+    if (issue.status === 'blocked' || issue.status === 'scheduled') return sweepWait(issue);
     // Waiting on unfinished blocker issues is not idleness: those blockers are swept themselves.
     if (issue.status === 'todo' && issue.blockedBy.length > 0 && hasOpenBlockers(issue)) return;
     const review = issue.status === 'in_review';
     if (review && !issue.reviewerAgentId) return; // the owner's review: Needs you
     chase(issue, review ? issue.reviewerAgentId : issue.assigneeAgentId, review
       ? 'It is waiting for your review: give the verdict, or hand it off or escalate it if you cannot.'
-      : 'Move it forward, or hand it off or escalate it if you cannot. If it cannot start yet, block it with waitingOn "date" and the time it can.');
+      : 'Move it forward, or hand it off or escalate it if you cannot. If it cannot start yet, set it to status "scheduled" with waitUntil, the time it can.');
   }
 
   /**
-   * A blocked issue. A date wait reopens once the date passes, an approval wait once every approval is
+   * A parked issue. A scheduled one (a date wait) reopens once the date passes, an approval wait once every approval is
    * decided. A wait on another agent or the outside world is chased like idle work: the agent who acts
    * next (the one waited on, else the assignee) is nudged, then the issue moves up. Waits on the owner,
    * children or blocker tasks are left alone (Needs you shows the first; the others are swept themselves).
@@ -148,7 +148,7 @@ export function sweepStaleWork(k: Kernel, d: RuntimeDeps, wake: WakeFn, now = k.
   /** Idle work: nudge whoever acts next once, then move it up the reporting line. */
   function hasOpenBlockers(issue: typeof issues.$inferSelect): boolean {
     return k.db.select({ id: issues.id }).from(issues)
-      .where(and(eq(issues.orgId, issue.orgId), inArray(issues.id, issue.blockedBy), inArray(issues.status, ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'])))
+      .where(and(eq(issues.orgId, issue.orgId), inArray(issues.id, issue.blockedBy), inArray(issues.status, ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled'])))
       .limit(1).all().length > 0;
   }
 

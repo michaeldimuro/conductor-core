@@ -6,7 +6,7 @@ import { MAX_REWORK } from '../checks.js';
 import type { IssueStatus } from '../../db/schema/work.js';
 import { truncate } from '../../shared/util.js';
 import { publishRunArtifact } from '../artifacts.js';
-import { blockedReasonFor, type WaitArgs } from './waits.js';
+import { blockedReasonFor, isHold, type WaitArgs } from './waits.js';
 import {
   actorOf, commentView, issueBrief, issueFull, rawResult, resolveAgent, resolveIssue, sanitizeArtifacts,
   type Handlers,
@@ -91,7 +91,7 @@ export const issueHandlers: Handlers<IssueTools> = {
         labels: args.labels,
         goalId: args.goalId,
         status: args.status,
-        blockedReason: args.status === 'blocked' ? blockedReasonFor(env, ctx, args, args.blockedReason ?? '') : undefined,
+        blockedReason: isHold(args.status) ? blockedReasonFor(env, ctx, args, args.blockedReason ?? '') : undefined,
         blockedBy: args.blockedBy?.map((ref) => resolveIssue(env, ctx, ref).id),
         ...(args.due !== undefined ? { due: args.due === null ? null : dueAt(args.due) } : {}),
         ...(args.checks !== undefined ? { checks: args.checks } : {}),
@@ -182,8 +182,9 @@ export const issueHandlers: Handlers<IssueTools> = {
     }
 
     let body = args.summary;
-    const blockedReason = status === 'blocked' ? blockedReasonFor(env, ctx, args, truncate(args.blockedReason ?? args.summary, 1800)) : null;
-    if (status === 'blocked') body = `${waitLine(args)}${args.blockedReason ? `: ${args.blockedReason}` : ''}\n\n${args.summary}`;
+    const hold = isHold(status);
+    const blockedReason = hold ? blockedReasonFor(env, ctx, args, truncate(args.blockedReason ?? args.summary, 1800)) : null;
+    if (hold) body = `${waitLine({ ...args, ...(status === 'scheduled' ? { waitingOn: 'date' } : {}) })}${args.blockedReason ? `: ${args.blockedReason}` : ''}\n\n${args.summary}`;
     if (status === 'in_review' && issue.reviewerAgentId && issue.reviewerAgentId !== ctx.agentId) {
       const reviewer = env.org.findAgent(ctx.orgId, issue.reviewerAgentId);
       if (reviewer && reviewer.orgId === ctx.orgId) body += `\n\nReview requested: @${reviewer.slug}`;
@@ -194,13 +195,13 @@ export const issueHandlers: Handlers<IssueTools> = {
     const updated = env.work.updateIssue(
       ctx.orgId,
       issue.id,
-      status === 'blocked'
+      hold
         ? { status, blockedReason }
         : { status },
       actor,
     );
     const comment = env.work.addComment(ctx.orgId, issue.id, { body, attachments, runId: ctx.runId }, actor);
-    return { issue: issueBrief(updated), status: updated.status, commentId: comment.id, ...(note ? { note } : {}), ...(issue.checks.length && status !== 'blocked' ? { checks: 'all green' } : {}) };
+    return { issue: issueBrief(updated), status: updated.status, commentId: comment.id, ...(note ? { note } : {}), ...(issue.checks.length && !hold ? { checks: 'all green' } : {}) };
   },
 
   /** Put a workspace file in the org's artifact store, where the dashboard can show it. */
@@ -279,7 +280,7 @@ function waitLine(args: WaitArgs): string {
   switch (args.waitingOn) {
     case 'owner': return `Needs the owner: ${args.ownerAsk}`;
     case 'agent': return `Waiting on @${args.waitingForAgent}`;
-    case 'date': return `Waiting until ${args.waitUntil}`;
+    case 'date': return `Scheduled for ${args.waitUntil}`;
     case 'approval': return `Waiting on approval ${args.waitingForApprovals?.join(', ')}`;
     default: return 'Waiting on something outside the company';
   }

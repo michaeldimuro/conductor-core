@@ -38,7 +38,7 @@ describe('issue', () => {
     const listIssues = vi.fn(async () => page([issue(), issue({ id: 'iss_2', number: 13, title: 'Write docs', assigneeAgentId: null, status: 'backlog' })], 100));
     const h = harness({ env: ENV, client: { ...base(), listIssues } });
     const r = await h.run('issue', 'list');
-    expect(listIssues).toHaveBeenLastCalledWith('acme', { status: ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'], limit: 100 });
+    expect(listIssues).toHaveBeenLastCalledWith('acme', { status: ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled'], limit: 100 });
     expect(r.stdout).toMatch(/ACME-12\s+todo\s+P2\s+riley\s+Fix the login bug/);
     expect(r.stdout).toMatch(/ACME-13\s+backlog\s+P2\s+-\s+Write docs/);
     expect(r.stderr).toContain('more issues exist');

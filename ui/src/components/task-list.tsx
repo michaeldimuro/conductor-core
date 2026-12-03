@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { parseWait } from '../../../src/work/waits.js';
 import { api } from '../lib/api.js';
 import type { Issue, ListIssuesQuery } from '../lib/api.js';
 import { ago, blockedText } from '../lib/format.js';
@@ -22,7 +21,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
 const isTab = (v: string | null): v is Tab => TABS.some((t) => t.id === v);
 
 /** Parked until a date: it reopens and wakes its assignee on its own. */
-export const isScheduled = (i: Issue): boolean => i.status === 'blocked' && parseWait(i.blockedReason).kind === 'until';
+export const isScheduled = (i: Issue): boolean => i.status === 'scheduled';
 
 /**
  * Which tab an open issue belongs to. "Needs you" holds exactly what the Needs-you inbox
@@ -44,7 +43,7 @@ const matches = (i: Issue, f: TaskFilter): boolean =>
   && (!f.search || `${i.title} ${i.body}`.toLowerCase().includes(f.search.toLowerCase()) || String(i.number) === f.search.replace('#', ''));
 
 function TaskRow({ issue, dir, base, chain }: { issue: Issue; dir: Directory; base: string; chain: number }) {
-  const sub = issue.status === 'blocked' && issue.blockedReason ? blockedText(issue.blockedReason) : issue.status === 'in_review' && !issue.reviewerAgentId ? 'Ready for your review' : null;
+  const sub = (issue.status === 'blocked' || issue.status === 'scheduled') && issue.blockedReason ? blockedText(issue.blockedReason) : issue.status === 'in_review' && !issue.reviewerAgentId ? 'Ready for your review' : null;
   return (
     <li>
       <Link className={`task-row task-${issue.status}`} to={`${base}/issues/${issue.number}`}>

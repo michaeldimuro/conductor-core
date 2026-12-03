@@ -64,6 +64,7 @@ export const issueInput = z.strictObject({
   assigneeAgentId: id.nullish(),
   reviewerAgentId: id.nullish(),
   status: z.enum(ISSUE_STATUSES).optional(),
+  blockedReason: z.string().max(2000).nullish(),
   priority: z.number().int().min(0).max(3).optional(),
   parentIssueId: id.nullish(),
   blockedBy: z.array(id).max(200).optional(),

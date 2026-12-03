@@ -29,6 +29,7 @@ export function IssueBrief({ issue, org, base, dir, timeline, runs, children, op
   let now: { icon: 'live' | 'chat' | 'time' | 'check'; text: string; who?: string; when?: number; to?: string };
   if (live) now = { icon: 'live', text: live.phase ? `Working on it now: ${live.phase}` : 'Working on it now', who: dir.agentName(live.agentId), when: live.startedAt ?? live.createdAt, to: `${base}/runs/${live.id}` };
   else if (note) now = { icon: 'chat', text: plain(note.body, 280), who: dir.agentName(note.authorId), when: note.createdAt };
+  else if (issue.status === 'scheduled') now = { icon: 'time', text: issue.blockedReason ? `Scheduled. ${blockedText(issue.blockedReason)}, then ${assignee} picks it up again.` : 'Scheduled.' };
   else if (issue.status === 'blocked') now = { icon: 'time', text: issue.blockedReason ? `Stopped: ${blockedText(issue.blockedReason)}` : `${assignee} stopped and is waiting for you.` };
   else if (issue.status === 'done') now = { icon: 'check', text: 'Finished.', when: issue.closedAt ?? issue.updatedAt };
   else if (issue.assigneeAgentId) now = { icon: 'time', text: issue.status === 'backlog' ? `In the backlog. ${assignee} will not start until it moves to To do.` : `Waiting for ${assignee} to pick it up on the next run.` };

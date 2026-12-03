@@ -14,6 +14,7 @@ import { errorText } from '../lib/api.js';
 import { toast } from '../lib/toast.js';
 import { blockedText } from '../lib/format.js';
 import { IssueTree } from './IssueTree.js';
+import { ScheduleDialog } from '../components/schedule-dialog.js';
 
 const PAGE = 40;
 const API_MAX = 500;
@@ -39,7 +40,8 @@ async function fetchColumn(orgId: string, status: IssueStatus, filter: Filter, w
 function Card({ issue, dir, onMove, onAssign }: { issue: Issue; dir: Directory; onMove: (i: Issue, to: IssueStatus) => void; onAssign: (i: Issue, agentId: string | null) => void }) {
   const { base } = useOrg();
   const onDragStart = (e: DragEvent) => {
-    e.dataTransfer.setData('application/x-conductor-issue', JSON.stringify({ id: issue.id, status: issue.status }));
+    const { id, number, title, status, blockedReason } = issue;
+    e.dataTransfer.setData('application/x-conductor-issue', JSON.stringify({ id, number, title, status, blockedReason }));
     e.dataTransfer.effectAllowed = 'move';
   };
   return (
@@ -48,7 +50,7 @@ function Card({ issue, dir, onMove, onAssign }: { issue: Issue; dir: Directory; 
         <span className="card-glyphs" title={`${priorityName(issue.priority)} priority, ${STATUS_LABEL[issue.status]}`}><PriorityIcon priority={issue.priority} /><StatusIcon status={issue.status} /></span>
         <span><span className="muted">#{issue.number}</span> {issue.title}</span>
       </Link>
-      {issue.blockedReason && issue.status === 'blocked' ? <p className="card-blocked">{blockedText(issue.blockedReason)}</p> : null}
+      {issue.blockedReason && (issue.status === 'blocked' || issue.status === 'scheduled') ? <p className={`card-${issue.status}`}>{blockedText(issue.blockedReason)}</p> : null}
       <div className="row row-tight">
         {issue.priority < 2 ? <Chip tone={issue.priority === 0 ? 'stop' : 'warn'}>{priorityName(issue.priority)}</Chip> : null}
         {issue.checkoutLock ? <Chip tone="go"><Icon name="agent" size={12} />Agent working</Chip> : null}
@@ -89,8 +91,8 @@ function Column({ status, filter, filterKey, dir, register, onMove, onAssign }: 
     const raw = e.dataTransfer.getData('application/x-conductor-issue');
     if (!raw) return;
     e.preventDefault();
-    const dropped = JSON.parse(raw) as { id: string; status: IssueStatus };
-    if (dropped.status !== status) onMove({ id: dropped.id, status: dropped.status } as Issue, status);
+    const dropped = JSON.parse(raw) as Pick<Issue, 'id' | 'number' | 'title' | 'status' | 'blockedReason'>;
+    if (dropped.status !== status) onMove(dropped as Issue, status);
   };
   return (
     <section
@@ -197,8 +199,17 @@ export function Board() {
   }, []);
 
   const refresh = () => invalidate(k(org.id, 'issues'), k(org.id, 'issue'));
+  // Scheduled needs a time: moving a card there asks for it first.
+  const [scheduling, setScheduling] = useState<Issue | null>(null);
   const onMove = (issue: Issue, to: IssueStatus) => {
     if (issue.status === to) return;
+    if (to === 'scheduled') {
+      setScheduling(issue);
+      return;
+    }
+    move(issue, to);
+  };
+  const move = (issue: Issue, to: IssueStatus, blockedReason?: string): Promise<unknown> => {
     // Optimistic: the card changes column at once and snaps back if the daemon refuses.
     const fromKey = keys.current.get(issue.status);
     const toKey = keys.current.get(to);
@@ -211,10 +222,10 @@ export function Board() {
       }));
     }
     if (toKey && held.issue) {
-      const card = { ...held.issue, status: to };
+      const card = { ...held.issue, status: to, ...(blockedReason !== undefined ? { blockedReason } : {}) };
       undo.push(setQueryData<ColumnData>(toKey, (prev) => prev && { ...prev, items: [card, ...prev.items] }));
     }
-    api.updateIssue(org.id, issue.id, { status: to }).then(refresh, (e: unknown) => {
+    return api.updateIssue(org.id, issue.id, blockedReason !== undefined ? { status: to, blockedReason } : { status: to }).then(refresh, (e: unknown) => {
       for (const fn of undo.reverse()) fn();
       toast(errorText(e), 'error');
     });
@@ -291,6 +302,7 @@ export function Board() {
         </div>
       )}
       <IssueForm open={creating} onClose={() => setCreating(false)} defaults={{ goalId: filter.goalId, assigneeAgentId: filter.assigneeAgentId }} />
+      <ScheduleDialog issue={scheduling} onClose={() => setScheduling(null)} onSave={(blockedReason) => move(scheduling!, 'scheduled', blockedReason)} />
     </div>
   );
 }

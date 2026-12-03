@@ -64,7 +64,7 @@ describe('conductor-tasks tool provider', () => {
       properties: Record<string, { enum?: string[] }>;
     };
     expect(report.required.sort()).toEqual(['status', 'summary']);
-    expect(report.properties.status!.enum).toEqual(['done', 'in_review', 'blocked']);
+    expect(report.properties.status!.enum).toEqual(['done', 'in_review', 'blocked', 'scheduled']);
   });
 
   it('varies tool visibility by autonomy level and refuses hidden tools', async () => {
@@ -267,10 +267,21 @@ describe('conductor-tasks tool provider', () => {
       expect(work.listComments(f.org.id, issue.id)[0]!.body).toContain('Needs the owner: Sign in to the admin page once');
 
       const dated = work.createIssue(f.org.id, { title: 'Later', assigneeAgentId: f.dev.id }, OWNER);
-      const later = payloadOf<{ issue: { blockedReason: string } }>(
+      const later = payloadOf<{ issue: { blockedReason: string }; status: string }>(
         await report(f.dev, dated, { status: 'blocked', summary: 'Not before Friday.', waitingOn: 'date', waitUntil: '2026-11-20T15:00:00Z' }),
       );
-      expect(later.issue.blockedReason).toBe('waiting_until:2026-11-20T15:00:00.000Z: Not before Friday.');
+      // A block on a date is scheduled, not blocked.
+      expect(later).toMatchObject({ status: 'scheduled', issue: { blockedReason: 'waiting_until:2026-11-20T15:00:00.000Z: Not before Friday.' } });
+      expect(work.listComments(f.org.id, dated.id)[0]!.body).toContain('Scheduled for 2026-11-20T15:00:00Z');
+
+      // Or said outright: scheduled takes the time it resumes, and only a date.
+      const next = work.createIssue(f.org.id, { title: 'Next week', assigneeAgentId: f.dev.id }, OWNER);
+      expect(errorOf(await report(f.dev, next, { status: 'scheduled', summary: 'Next week.' }))).toMatch(/waitUntil/);
+      expect(errorOf(await report(f.dev, next, { status: 'scheduled', summary: 'Next week.', waitingOn: 'owner', ownerAsk: 'Say when' }))).toMatch(/status "blocked"/);
+      expect(work.listComments(f.org.id, next.id)).toEqual([]);
+      expect(payloadOf<{ status: string; issue: { blockedReason: string } }>(
+        await report(f.dev, next, { status: 'scheduled', summary: 'Next week.', waitUntil: '2026-11-23T09:00:00Z' }),
+      )).toMatchObject({ status: 'scheduled', issue: { blockedReason: 'waiting_until:2026-11-23T09:00:00.000Z: Next week.' } });
 
       const other = work.createIssue(f.org.id, { title: 'Check me', assigneeAgentId: f.dev.id }, OWNER);
       expect(payloadOf<{ status: string }>(await report(f.dev, other, { status: 'in_review', summary: 'please look' })).status).toBe('in_review');

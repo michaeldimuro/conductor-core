@@ -65,7 +65,12 @@ export const projects = sqliteTable(
   (t) => [index('project_org_idx').on(t.orgId)],
 );
 
-export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'] as const;
+/**
+ * `blocked` waits on something that has to happen (the owner, an agent, an approval, the outside world);
+ * `scheduled` waits only for a time to come: `blocked_reason` holds its `waiting_until:` date and the
+ * runtime reopens it then. Nobody can move it sooner except by rescheduling or reopening it by hand.
+ */
+export const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'scheduled', 'cancelled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 
 export const issues = sqliteTable(

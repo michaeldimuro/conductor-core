@@ -43,6 +43,7 @@
 .si-in_review { color: var(--info); }
 .si-done { color: var(--go); }
 .si-blocked { color: var(--stop); }
+.si-scheduled { color: var(--violet); }
 .si-cancelled { color: var(--idle); }
 .priority-icon { color: var(--ink-3); }
 .pi-0 { color: var(--stop); }

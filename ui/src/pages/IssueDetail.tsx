@@ -12,7 +12,8 @@ import type { AddCommentRequest, Agent, Issue, ReviewRequest, TimelineEntry } fr
 import { AttachButton, PendingChips, TaskFiles, useFileDrop, useStagedUploads } from '../components/attachments.js';
 import { ago, dateTime, humanize, money, blockedText } from '../lib/format.js';
 import { ISSUE_STATUSES, PRIORITIES, STATUS_LABEL, k, useDirectory, useOrg, type Directory, type IssueStatus } from '../lib/org.js';
-import { useAction, useQuery } from '../lib/query.js';
+import { invalidate, useAction, useQuery } from '../lib/query.js';
+import { ScheduleDialog } from '../components/schedule-dialog.js';
 import { Markdown } from '../components/markdown.js';
 import { ArtifactChips, ArtifactViewer } from '../components/artifacts.js';
 import { fromArtifact, guessType, type ViewerFile } from '../lib/artifacts.js';
@@ -261,6 +262,7 @@ export function IssueDetail() {
   const [everything, setEverything] = useState(false);
   const openIssues = useOpenIssues(org.id);
   const [subIssue, setSubIssue] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const inv = { invalidate: [k(org.id, 'issue')] };
   const patch = useAction((p: Parameters<typeof api.updateIssue>[2]) => api.updateIssue(org.id, issue!.id, p), inv);
   const assign = useAction((agentId: string | null) => api.assignIssue(org.id, issue!.id, agentId), inv);
@@ -326,8 +328,8 @@ export function IssueDetail() {
         <aside className="stack-lg" aria-label="Issue details">
           <Panel className="tab-details-only">
             <div className="stack">
-              <Field label="Status">
-                <select value={issue.status} disabled={patch.busy} onChange={(e) => void patch.run({ status: e.target.value as IssueStatus })}>
+              <Field label="Status" hint={issue.status === 'scheduled' && issue.blockedReason ? <>{blockedText(issue.blockedReason)} · <button type="button" className="link-button" onClick={() => setScheduling(true)}>Reschedule</button></> : undefined}>
+                <select value={issue.status} disabled={patch.busy} onChange={(e) => (e.target.value === 'scheduled' ? setScheduling(true) : void patch.run({ status: e.target.value as IssueStatus }))}>
                   {ISSUE_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                 </select>
               </Field>
@@ -395,6 +397,8 @@ export function IssueDetail() {
       </div>
       <ArtifactViewer file={viewing?.file ?? null} files={viewing?.list} onOpen={(f) => setViewing((v) => (v ? { ...v, file: f } : v))} onClose={() => setViewing(null)} />
       <IssueForm open={editing} onClose={() => setEditing(false)} issue={issue} />
+      <ScheduleDialog issue={scheduling ? issue : null} onClose={() => setScheduling(false)}
+        onSave={(blockedReason) => api.updateIssue(org.id, issue.id, { status: 'scheduled', blockedReason }).then(() => invalidate(k(org.id, 'issue'), k(org.id, 'issues')))} />
       <IssueForm open={subIssue} onClose={() => setSubIssue(false)} defaults={{ parentIssueId: issue.id, goalId: issue.goalId, assigneeAgentId: issue.assigneeAgentId }} />
     </div>
   );

@@ -340,7 +340,7 @@ export function buildDigest(k: Kernel, d: RuntimeDeps, orgId: string, orgName: s
   const closed = k.db.select({ title: issues.title, number: issues.number }).from(issues)
     .where(and(eq(issues.orgId, orgId), eq(issues.status, 'done'), gte(issues.closedAt, since))).all();
   const open = k.db.select({ id: issues.id, parentIssueId: issues.parentIssueId, title: issues.title, status: issues.status, blockedReason: issues.blockedReason, blockedBy: issues.blockedBy, reviewerAgentId: issues.reviewerAgentId })
-    .from(issues).where(and(eq(issues.orgId, orgId), inArray(issues.status, ['backlog', 'todo', 'in_progress', 'in_review', 'blocked']))).all();
+    .from(issues).where(and(eq(issues.orgId, orgId), inArray(issues.status, ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled']))).all();
   const runStats = k.db.select({ n: sql<number>`count(*)`, failed: sql<number>`sum(case when ${runs.status} = 'failed' then 1 else 0 end)` })
     .from(runs).where(and(eq(runs.orgId, orgId), gte(runs.createdAt, since), sql`${runs.outcome} is not 'no_work'`)).get();
   const spend = d.governance.budgets.summary(orgId, { since });

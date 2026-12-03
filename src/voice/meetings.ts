@@ -17,7 +17,7 @@ type MeetingRow = typeof meetings.$inferSelect;
 type TurnRow = typeof meetingTurns.$inferSelect;
 
 export const MAX_MEETING_AGENTS = 6;
-const OPEN_STATUSES = ['todo', 'in_progress', 'in_review', 'blocked'] as const;
+const OPEN_STATUSES = ['todo', 'in_progress', 'in_review', 'blocked', 'scheduled'] as const;
 const MAX_UTTERANCE_CHARS = 4_000;
 
 /** The slice of the runtime a meeting needs: hand a question to a real agent run. */

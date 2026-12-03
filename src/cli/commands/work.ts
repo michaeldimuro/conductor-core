@@ -7,8 +7,8 @@ import { UsageError } from '../errors.js';
 import { ago, clip } from '../output.js';
 import { agentNames, issueKey, issueLabel, resolveAgent, resolveDept, resolveGoal, resolveIssue } from '../resolve.js';
 
-const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'cancelled'] as const;
-const OPEN_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked'] as const;
+const ISSUE_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked', 'scheduled', 'cancelled'] as const;
+const OPEN_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'scheduled'] as const;
 const GOAL_STATUSES = ['proposed', 'active', 'achieved', 'abandoned'] as const;
 const GOAL_LEVELS = ['org', 'dept', 'agent'] as const;
 const REVIEW_OUTCOMES = ['accepted', 'edited', 'rejected'] as const;
@@ -35,7 +35,7 @@ async function showIssue(ctx: Ctx, org: string, issue: Issue): Promise<void> {
   ctx.emit({ issue, comments }, () => {
     ctx.line(ctx.style.bold(`${issueLabel(o.slug, issue)}  ${issue.title}`));
     ctx.fields([
-      ['status', issue.status === 'blocked' && issue.blockedReason ? `blocked (${issue.blockedReason})` : issue.status],
+      ['status', (issue.status === 'blocked' || issue.status === 'scheduled') && issue.blockedReason ? `${issue.status} (${issue.blockedReason})` : issue.status],
       ['assignee', name(issue.assigneeAgentId)], ['reviewer', issue.reviewerAgentId ? name(issue.reviewerAgentId) : null],
       ['priority', `P${issue.priority}`], ['type', issue.taskType], ['goal', issue.goalId], ['labels', issue.labels.join(', ')],
       ['review', issue.reviewOutcome], ['rework', issue.reworkCount || null],

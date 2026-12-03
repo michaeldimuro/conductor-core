@@ -169,6 +169,7 @@ export const createIssue = z.strictObject({
   assigneeAgentId: idStr.nullable().optional(),
   reviewerAgentId: idStr.nullable().optional(),
   status: issueStatus.optional(),
+  blockedReason: text(2000).nullable().optional(),
   priority: z.number().int().min(0).max(3).optional(),
   parentIssueId: idStr.nullable().optional(),
   blockedBy: z.array(idStr).max(200).optional(),
@@ -177,7 +178,7 @@ export const createIssue = z.strictObject({
   due: z.number().int().nonnegative().nullable().optional(),
   checks: checksInput.optional(),
 });
-export const updateIssue = createIssue.partial().extend({ blockedReason: text(2000).nullable().optional() });
+export const updateIssue = createIssue.partial();
 export const MAX_PAGE = 500;
 export const listIssuesQ = z.object({
   status: csvQ(ISSUE_STATUSES).optional(),
