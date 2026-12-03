@@ -64,8 +64,6 @@ function useKeyboardHeight(on: boolean) {
     const root = document.documentElement;
     const fit = () => {
       root.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
-      // With the keyboard up there is no home indicator to clear: the composer sits right on the keyboard.
-      root.toggleAttribute('data-keyboard', window.innerHeight - vv.height > 120);
       if (window.scrollY) window.scrollTo(0, 0);
     };
     fit();
@@ -75,7 +73,6 @@ function useKeyboardHeight(on: boolean) {
       vv.removeEventListener('resize', fit);
       vv.removeEventListener('scroll', fit);
       root.style.removeProperty('--app-h');
-      root.removeAttribute('data-keyboard');
     };
   }, [on]);
 }
