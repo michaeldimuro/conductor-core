@@ -157,6 +157,7 @@
     flex: none; gap: 6px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
     background: var(--chrome); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   }
+  :root[data-keyboard] .convo-thread .comment-box { padding-bottom: 8px; }
   .convo-thread .chat-replying { margin: 0; padding: 4px 4px 4px 10px; }
   .chat-compose-row { display: flex; align-items: flex-end; gap: 6px; }
   .chat-compose-row > .btn { flex: none; width: 42px; height: 42px; min-height: 42px; padding: 0; justify-content: center; border-radius: 50%; font-size: 0; gap: 0; }
