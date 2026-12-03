@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { AgentForm } from '../components/AgentForm.js';
 import { Button, Chip, ConfirmButton, Empty, Field, FormShell, Load, Modal, PageHead, Panel, Segmented, Status, TagInput } from '../components/ui.js';
 import { api } from '../lib/api.js';
-import type { Agent, Department, OrgChartNode } from '../lib/api.js';
+import type { Agent, Department } from '../lib/api.js';
 import { describeCron, money, numOrNull } from '../lib/format.js';
 import { autonomyName, k, useDirectory, useOrg, type Directory } from '../lib/org.js';
 import { useAction, useQuery } from '../lib/query.js';
 import { Icon } from '../components/icons.js';
 import { AgentSplat } from '../components/splat.js';
+import { OrgMap } from '../components/org-map.js';
 import { toast } from '../lib/toast.js';
 
 /** Pause, resume and terminate: the same controls on the chart and on the agent page. */
@@ -57,19 +58,6 @@ function AgentCard({ agent, dept, isLead, onEdit }: { agent: Agent; dept?: Depar
       <span className="chart-card-actions"><AgentActions agent={agent} onEdit={onEdit} /></span>
       <Link className="chart-card-open" to={`${base}/agents/${agent.slug}`} aria-label={`Open ${agent.name}`}><Icon name="right" size={16} /></Link>
     </div>
-  );
-}
-
-function Tree({ nodes, onEdit }: { nodes: OrgChartNode[]; onEdit: (a: Agent) => void }) {
-  return (
-    <ul className="tree">
-      {nodes.map((n) => (
-        <li key={n.agent.id}>
-          <AgentCard agent={n.agent} dept={n.department} isLead={n.isLead} onEdit={() => onEdit(n.agent)} />
-          {n.reports.length > 0 ? <Tree nodes={n.reports} onEdit={onEdit} /> : null}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -146,17 +134,15 @@ export function OrgChart() {
         title="Org chart"
         sub="Who does what, and who answers to whom. Agents can only assign work down their own reporting line."
         actions={<>
-          <Segmented label="View" value={view} onChange={setView} options={[{ value: 'lines', label: 'Reporting lines' }, { value: 'departments', label: 'Departments' }]} />
+          <Segmented label="View" value={view} onChange={setView} options={[{ value: 'lines', label: 'Map' }, { value: 'departments', label: 'Departments' }]} />
           <Button icon="add" onClick={() => setDeptForm({})}>New department</Button>
           <Button icon="hire" variant="primary" onClick={() => setHire({})} disabled={dir.departments.length === 0}>Hire agent</Button>
         </>}
       />
       {view === 'lines' ? (
-        <Panel icon="reports" title="Reports to you">
-          <Load q={chart} empty={<Empty icon="agent" title="No agents yet">{dir.departments.length === 0 ? <p>Create a department, then hire the first agent into it.</p> : <Button icon="hire" variant="primary" onClick={() => setHire({})}>Hire the first agent</Button>}</Empty>}>
-            {(nodes) => <Tree nodes={nodes} onEdit={setEditAgent} />}
-          </Load>
-        </Panel>
+        <Load q={chart} empty={<Panel><Empty icon="agent" title="No agents yet">{dir.departments.length === 0 ? <p>Create a department, then hire the first agent into it.</p> : <Button icon="hire" variant="primary" onClick={() => setHire({})}>Hire the first agent</Button>}</Empty></Panel>}>
+          {(nodes) => <OrgMap nodes={nodes} actions={(a) => <AgentActions agent={a} onEdit={() => setEditAgent(a)} />} />}
+        </Load>
       ) : null}
       {view === 'departments' || (chart.data?.length === 0 && dir.departments.length > 0) ? (
         <Load q={{ ...chart, data: dir.loading ? undefined : dir.departments }} empty={<Panel><Empty icon="dept" title="No departments yet"><Button icon="add" variant="primary" onClick={() => setDeptForm({})}>Create the first department</Button><Link to={`${base}/setup/team`}>Or build the team in guided setup</Link></Empty></Panel>}>

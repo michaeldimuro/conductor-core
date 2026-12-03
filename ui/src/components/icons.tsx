@@ -16,7 +16,7 @@ import {
   Pause, Filter, Server, Shield, SlidersHorizontal, Smartphone, Tag, TrendingUp, Upload, UserCheck, UserMinus, UserRound, Wrench,
   AudioLines, Headphones, Mic, MicOff, PhoneOff, Volume2, VolumeX,
   AppWindow, Puzzle, ImageIcon, Pin, Reply,
-  Ellipsis,
+  Ellipsis, ZoomIn, ZoomOut, Maximize, ChevronsDownUp, ChevronsUpDown,
 } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 
@@ -42,6 +42,7 @@ export const ICONS = {
   mic: Mic, micOff: MicOff, speaker: Volume2, mute: VolumeX, hangUp: PhoneOff,
   shortcuts: Keyboard, menu: Menu, more: Ellipsis, grid: Grid2x2, list: List, spark: Zap,
   apps: Puzzle, app: AppWindow, picture: ImageIcon, pin: Pin,
+  zoomIn: ZoomIn, zoomOut: ZoomOut, fit: Maximize, collapse: ChevronsDownUp, expand: ChevronsUpDown,
   // Chrome
   down: ChevronDown, left: ChevronLeft, right: ChevronRight, empty: Inbox, error: AlertCircle, warn: AlertTriangle, spinner: LoaderCircle,
   // Themes
