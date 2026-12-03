@@ -162,6 +162,15 @@ details[open] > summary { margin-bottom: 10px; }
 .diff-hunk { color: var(--info); }
 .skill-body { max-height: 52vh; }
 .steps { display: grid; gap: 12px; }
+.gateway-guide { padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-2); background: var(--panel); }
+.gateway-guide > summary { font-weight: 500; color: var(--ink); }
+.gateway-guide > .muted, .gateway-guide > .note { margin: 0 0 10px; }
+.guide-steps { list-style: decimal; padding-left: 22px; display: grid; gap: 8px; margin: 0; line-height: 1.5; }
+.guide-steps ::marker { color: var(--accent); font-family: var(--font-code); }
+.guide-steps .row { display: inline-flex; margin: 2px 0; max-width: 100%; }
+.guide-steps .btn { vertical-align: baseline; }
+.gateway-guide a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.guide-alt { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); line-height: 1.6; }
 .playbook-steps { list-style: decimal; padding-left: 22px; display: grid; gap: 3px; }
 .playbook-steps ::marker { color: var(--accent); font-family: var(--font-code); }
 

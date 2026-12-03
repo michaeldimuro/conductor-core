@@ -6,6 +6,7 @@ import { humanize } from '../../lib/format.js';
 import { k, useDirectory, useOrg } from '../../lib/org.js';
 import { useAction, useQuery } from '../../lib/query.js';
 import { toast } from '../../lib/toast.js';
+import { CONFIG_TEMPLATES, CREDENTIALS, GatewayGuide } from './gateway-guides.js';
 
 const GATEWAY_KINDS = ['telegram', 'slack', 'discord', 'imessage', 'email'] as const;
 const NOTIFY_KINDS = ['approval', 'review', 'digest', 'budget', 'takeover'];
@@ -14,7 +15,8 @@ const FORM_KEYS = ['allowedChatIds', 'allowedUserIds', 'notify'];
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
 function GatewayForm({ onClose, gateway }: { onClose: () => void; gateway?: Gateway }) {
-  const { org } = useOrg();
+  const { org, base } = useOrg();
+  const doctor = useQuery('doctor', () => api.doctor());
   const cfg = gateway?.config ?? {};
   const [kind, setKind] = useState<Gateway['kind']>(gateway?.kind ?? 'telegram');
   const [name, setName] = useState(gateway?.name ?? '');
@@ -25,6 +27,17 @@ function GatewayForm({ onClose, gateway }: { onClose: () => void; gateway?: Gate
   const [extra, setExtra] = useState<Record<string, unknown>>(Object.fromEntries(Object.entries(cfg).filter(([key]) => !FORM_KEYS.includes(key))));
   const [authRef, setAuthRef] = useState(gateway?.authRef ?? '');
   const [token, setToken] = useState('');
+  // The advanced JSON keeps its own text; bumping this remounts it after a template is inserted.
+  const [extraKey, setExtraKey] = useState(0);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const template = CONFIG_TEMPLATES[kind];
+  const insertTemplate = template ? () => {
+    setExtra((cur) => ({ ...template, ...cur }));
+    setExtraKey((n) => n + 1);
+    setAdvancedOpen(true);
+  } : null;
+  const credential = CREDENTIALS[kind];
+  const showCredentials = !credential.none || !!gateway?.authRef;
   const defaultRef = `${allOrgs ? 'conductor' : `org/${org.slug}`}/gateway/${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || kind}`;
   const save = useAction(async () => {
     const ref = authRef.trim() || (token ? defaultRef : '');
@@ -41,11 +54,19 @@ function GatewayForm({ onClose, gateway }: { onClose: () => void; gateway?: Gate
         <Field label="Platform">
           <select value={kind} disabled={!!gateway} onChange={(e) => setKind(e.target.value as Gateway['kind'])}>{GATEWAY_KINDS.map((x) => <option key={x} value={x}>{x === 'imessage' ? 'iMessage' : humanize(x)}</option>)}</select>
         </Field>
-        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} placeholder="My Telegram" /></Field>
+        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} placeholder={`My ${kind === 'imessage' ? 'iMessage' : humanize(kind)}`} /></Field>
         <Field label="Serves">
           <Segmented label="Gateway scope" value={allOrgs ? 'all' : 'org'} onChange={(v) => setAllOrgs(v === 'all')} options={[{ value: 'org', label: org.name }, { value: 'all', label: 'Every organization' }]} />
         </Field>
       </div>
+      <GatewayGuide
+        kind={kind}
+        open={!gateway}
+        publicUrl={doctor.data?.publicUrlConfigured ? doctor.data.publicUrl : null}
+        gatewayId={gateway?.id ?? null}
+        settingsBase={`${base}/settings`}
+        onUseTemplate={insertTemplate}
+      />
       <fieldset>
         <legend>Who may talk to it</legend>
         <p className="muted">Only allow-listed chats and users can chat with agents or approve actions. Everyone else is ignored.</p>
@@ -66,18 +87,18 @@ function GatewayForm({ onClose, gateway }: { onClose: () => void; gateway?: Gate
           ))}
         </div>
       </fieldset>
-      <fieldset>
+      {showCredentials ? <fieldset>
         <legend>Credentials</legend>
         <div className="form-grid">
           <Field label="Secret name" hint={`Left empty, a new token is stored as ${defaultRef}.`}><input value={authRef} onChange={(e) => setAuthRef(e.target.value)} autoCapitalize="none" spellCheck={false} placeholder={defaultRef} /></Field>
-          <Field label={gateway?.authRef ? 'Replace the token' : 'Bot token'} hint="Write-only. A bare token, or a JSON object of named credentials for platforms that need several.">
-            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+          <Field label={gateway?.authRef ? `Replace the ${credential.label.toLowerCase()}` : credential.label} hint={credential.hint}>
+            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={credential.placeholder} />
           </Field>
         </div>
-      </fieldset>
-      <details>
+      </fieldset> : null}
+      <details open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
         <summary>Advanced platform settings (JSON)</summary>
-        <JsonField label="Other non-secret config" value={extra} onChange={setExtra} hint='Platform-specific sections such as "smtp" and "imap" for email, or "secretRefs" naming extra secrets.' />
+        <JsonField key={extraKey} label="Other non-secret config" value={extra} onChange={setExtra} rows={template ? 10 : 6} hint='Platform-specific sections such as "smtp" and "imap" for email, "publicKey" for Discord, or "secretRefs" naming extra secrets.' />
       </details>
     </FormShell>
   );
@@ -146,6 +167,9 @@ function PairGateway({ gateway, live, onClose }: { gateway: Gateway; live: Gatew
         <>
           <p>From the chat you want to connect, send this message to the {gateway.kind === 'imessage' ? 'iMessage address' : 'bot'}:</p>
           <p className="pair-code" aria-label="Pairing command"><code>/pair {code}</code></p>
+          {gateway.kind === 'slack' ? <p className="muted">Slack reads a message that starts with <code>/</code> as one of its own commands: type a space before <code>/pair</code>.</p> : null}
+          {gateway.kind === 'discord' ? <p className="muted">In Discord, pick the <code>/pair</code> slash command and paste the code into it.</p> : null}
+          {gateway.kind === 'email' ? <p className="muted">Email it to the gateway&apos;s mailbox as the body of a message.</p> : null}
           <p className="muted" aria-live="polite">Works once. Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}. Waiting for the message…</p>
         </>
       )}

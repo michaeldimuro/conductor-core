@@ -217,6 +217,19 @@ describe.skipIf(!ready)('web console flows', () => {
   it('pairs a chat with a Telegram gateway created in settings', async () => {
     await page.goto(`${origin}/o/${slug}/settings/gateways`);
     await page.getByRole('button', { name: 'Add gateway' }).click();
+    // Each platform comes with its own step-by-step setup guide, open while adding.
+    await dialog().getByText('How to set up Telegram').waitFor();
+    await dialog().getByRole('link', { name: '@BotFather' }).waitFor();
+    await dialog().getByRole('combobox').selectOption('discord');
+    await dialog().getByText('How to set up Discord').waitFor();
+    await dialog().getByRole('button', { name: 'Insert the Discord template' }).click();
+    expect(await dialog().getByLabel('Other non-secret config').inputValue()).toContain('"publicKey"');
+    await dialog().getByRole('combobox').selectOption('imessage');
+    await dialog().getByText('Full Disk Access').first().waitFor();
+    expect(await dialog().getByLabel('Bot token').count()).toBe(0);
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Add gateway' }).click();
+    await dialog().getByText('How to set up Telegram').waitFor();
     await dialog().getByLabel('Name', { exact: true }).fill('Owner Telegram');
     await dialog().getByLabel('Bot token').fill(tg.token);
     await dialog().locator('summary', { hasText: 'Advanced platform settings' }).click();
