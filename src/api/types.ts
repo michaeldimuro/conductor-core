@@ -201,6 +201,8 @@ export interface ChatRequest {
   issueId?: string | null;
   /** Staged uploads to send with the message (from `stageUpload`). */
   attachments?: Array<{ name: string; path: string; mime?: string }>;
+  /** A message of the conversation this replies to: replying to an agent's question (`kind: 'ask'`) answers the task it is blocked on. */
+  replyTo?: string | null;
 }
 export interface ChatResponse {
   reply: string;
@@ -215,6 +217,29 @@ export interface ChatHistoryResponse {
 /** A chat message whose attached files carry links to view and download them. */
 export interface ChatMessageDto extends Omit<ChatMessage, 'attachments'> {
   attachments: ChatAttachmentDto[];
+  /** The tasks and goals in `refs`, as they stand now (gone ones are left out). */
+  links: ChatLinkDto[];
+}
+export interface ChatLinkDto {
+  kind: 'issue' | 'goal';
+  id: string;
+  /** Issue number (issues only). */
+  number: number | null;
+  title: string;
+  status: string;
+  /** For an issue blocked on the owner: the one-sentence ask. */
+  ask: string | null;
+}
+/** `GET /orgs/:orgId/conversations`: every conversation with an agent, most recent first. */
+export interface ConversationDto {
+  agentId: string;
+  last: ChatMessageDto | null;
+  unread: number;
+  /** The agent's questions whose task still waits on the owner. */
+  asks: number;
+}
+export interface ConversationsResponse {
+  conversations: ConversationDto[];
 }
 export interface ChatAttachmentDto {
   name: string;

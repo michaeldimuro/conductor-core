@@ -2,12 +2,13 @@ import type { IconName } from './icons.js';
 
 export interface NavItem { to: string; label: string; key: string; icon: IconName; end?: boolean; keywords?: string }
 
-/** The organization's places, grouped by what the owner is doing: directing work, shaping the team, or checking results. */
+/** The organization's places, grouped by what the owner is doing: directing work, shaping the team, or checking results. Agents comes first: talking to them is how the owner directs the team. */
 export const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<NavItem> }> = [
   {
     label: 'Work',
     items: [
-      { to: '', label: 'Today', key: 'o', icon: 'overview', end: true, keywords: 'home dashboard overview summary' },
+      { to: '/agents', label: 'Agents', key: 'a', icon: 'conversation', keywords: 'chat talk message conversation direct ask brainstorm people departments team working status hire' },
+      { to: '/today', label: 'Today', key: 'o', icon: 'overview', keywords: 'dashboard overview summary' },
       { to: '/inbox', label: 'Needs you', key: 'y', icon: 'notify', keywords: 'inbox approvals blocked review decisions' },
       { to: '/issues', label: 'Issues', key: 'i', icon: 'issues', keywords: 'board tasks tickets list' },
       { to: '/routines', label: 'Routines', key: 'r', icon: 'calendar', keywords: 'schedule scheduled cron recurring one-off timer heartbeat' },
@@ -18,7 +19,6 @@ export const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<Nav
   {
     label: 'Team',
     items: [
-      { to: '/team', label: 'Team', key: 'm', icon: 'agents', keywords: 'agents people working status' },
       { to: '/meetings', label: 'Meetings', key: 'v', icon: 'meetings', keywords: 'voice call talk meet speak standup sync' },
       { to: '/chart', label: 'Org chart', key: 'c', icon: 'chart', keywords: 'departments hire reporting' },
       { to: '/skills', label: 'Skills', key: 's', icon: 'skills', keywords: 'procedures playbook' },

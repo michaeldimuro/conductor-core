@@ -6,9 +6,10 @@ import { z } from 'zod';
 import type { ChatMessage, Comment, Issue, Organization, Run } from '../../contracts/rows.js';
 import { forbidden, invalid, notFound } from '../../shared/errors.js';
 import { ISSUE_FILES_DIR } from '../../work/uploads.js';
+import { parseWait } from '../../work/waits.js';
 import { ID_PREFIX } from '../../shared/ids.js';
 import { orgOf, param, query, resolveIssue, supported } from '../http.js';
-import { API_PREFIX, type ArtifactDto, type ChatMessageDto, type IssueArtifactDto } from '../types.js';
+import { API_PREFIX, type ArtifactDto, type ChatLinkDto, type ChatMessageDto, type IssueArtifactDto } from '../types.js';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.log': 'text/plain; charset=utf-8',
@@ -270,11 +271,13 @@ function describeArtifacts(s: Services, org: Organization, list: NonNullable<Ret
 
 /** A chat message with links to the files the operator attached (served from the artifact store). */
 export function chatMessageDto(s: Services, org: Organization, m: ChatMessage): ChatMessageDto {
-  if (!m.attachments.length) return { ...m, attachments: [] };
+  const links = chatLinks(s, org, m);
+  if (!m.attachments.length) return { ...m, attachments: [], links };
   const root = s.kernel.paths.artifacts(org.slug) + sep;
   const base = `${API_PREFIX}/orgs/${encodeURIComponent(org.id)}/artifacts/files/`;
   return {
     ...m,
+    links,
     attachments: m.attachments.map((a) => {
       const contentType = attachmentContentType(a.name, a.path, a.mime);
       if (!a.path.startsWith(root)) return { ...a, contentType };
@@ -282,4 +285,22 @@ export function chatMessageDto(s: Services, org: Organization, m: ChatMessage): 
       return { ...a, contentType, downloadPath, viewPath: `${downloadPath}?inline=1` };
     }),
   };
+}
+
+/** The tasks and goals a chat message names, as they stand now. */
+function chatLinks(s: Services, org: Organization, m: ChatMessage): ChatLinkDto[] {
+  return m.refs.flatMap((r): ChatLinkDto[] => {
+    if (r.kind === 'issue') {
+      const i = s.work.findIssue(org.id, r.id);
+      if (!i) return [];
+      const wait = i.status === 'blocked' ? parseWait(i.blockedReason) : null;
+      return [{ kind: 'issue', id: i.id, number: i.number, title: i.title, status: i.status, ask: wait?.kind === 'owner' ? wait.ask : null }];
+    }
+    try {
+      const g = s.work.getGoal(org.id, r.id);
+      return g ? [{ kind: 'goal', id: g.id, number: null, title: g.title, status: g.status, ask: null }] : [];
+    } catch {
+      return [];
+    }
+  });
 }

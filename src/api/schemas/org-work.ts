@@ -110,6 +110,13 @@ export const chat = z.strictObject({
   issueId: idStr.nullable().optional(),
   /** Staged uploads (`POST /orgs/:orgId/uploads`) to send with the message. */
   attachments: z.array(attachmentRef).max(20).optional(),
+  /** A message of the conversation this replies to: replying to an agent's question answers the task it is blocked on. */
+  replyTo: idStr.nullable().optional(),
+});
+/** Something the owner did from the conversation (a slash command filed a task or goal). */
+export const chatNote = z.strictObject({
+  body: z.string().trim().min(1).max(4000),
+  refs: z.array(z.strictObject({ kind: z.enum(['issue', 'goal']), id: idStr })).min(1).max(20),
 });
 export const chatHistoryQ = z.object({ limit: intQ(1, 500).optional(), before: intQ(0, Number.MAX_SAFE_INTEGER).optional() });
 export const budgetStatusQ = z.object({ projectId: idStr.optional() });

@@ -2,12 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import type { Services } from '../../daemon/container.js';
 import type { OrgBundle } from '../../contracts/org-work.js';
 import { OWNER } from '../../contracts/types.js';
+import { notFound } from '../../shared/errors.js';
 import { body, orgOf, param, query, resolveAgent, supported } from '../http.js';
 import * as q from '../schemas/org-work.js';
 import { confineOwnerAttachments, discardStaged } from './uploads.js';
 import { chatMessageDto } from './attachments.js';
 import { optionalBody } from '../schemas/common.js';
-import type { AgentActionResponse, ChatHistoryResponse, ChatResponse, DocResponse, KillSwitchResponse, RunNowResponse } from '../types.js';
+import type { AgentActionResponse, ChatHistoryResponse, ChatMessageDto, ChatResponse, ConversationsResponse, DocResponse, KillSwitchResponse, RunNowResponse } from '../types.js';
 
 /** Organizations, departments, agents, org chart. Human callers act as OWNER. (Config revisions: `routes/revisions.ts`.) */
 export function orgRoutes(app: FastifyInstance, s: Services): void {
@@ -125,7 +126,7 @@ export function orgRoutes(app: FastifyInstance, s: Services): void {
     // The UI's agent chat keeps its history; messaging gateways thread through issues instead.
     // The message keeps its own copies of the files, so the staged uploads go once it is stored.
     try {
-      return await s.runtime.chat(o.id, agent.id, input.message, { issueId: input.issueId ?? null, history: true, attachments });
+      return await s.runtime.chat(o.id, agent.id, input.message, { issueId: input.issueId ?? null, history: true, attachments, ...(input.replyTo ? { replyTo: input.replyTo } : {}) });
     } finally {
       discardStaged(s, o, attachments);
     }
@@ -133,6 +134,25 @@ export function orgRoutes(app: FastifyInstance, s: Services): void {
   app.get('/orgs/:orgId/agents/:agentId/chat', async (req): Promise<ChatHistoryResponse> => {
     const { o, agent } = agentOf(req);
     return { messages: s.runtime.chatHistory(o.id, agent.id, query(req, q.chatHistoryQ)).map((m) => chatMessageDto(s, o, m)) };
+  });
+  app.post('/orgs/:orgId/agents/:agentId/chat/notes', async (req): Promise<ChatMessageDto> => {
+    const { o, agent } = agentOf(req);
+    const input = body(req, q.chatNote);
+    // Only the org's own tasks and goals can be named.
+    for (const r of input.refs) {
+      if (r.kind === 'issue' ? !s.work.findIssue(o.id, r.id) : !s.work.listGoals(o.id).some((g) => g.id === r.id)) throw notFound(r.kind, r.id);
+    }
+    return chatMessageDto(s, o, s.runtime.noteChat(o.id, agent.id, input));
+  });
+  app.post('/orgs/:orgId/agents/:agentId/chat/read', async (req) => {
+    const { o, agent } = agentOf(req);
+    return { changed: s.runtime.markChatRead(o.id, agent.id) };
+  });
+  app.get('/orgs/:orgId/conversations', async (req): Promise<ConversationsResponse> => {
+    const o = orgOf(s, req);
+    const list = s.runtime.conversations(o.id)
+      .sort((a, b) => (b.last?.createdAt ?? 0) - (a.last?.createdAt ?? 0));
+    return { conversations: list.map((c) => ({ ...c, last: c.last ? chatMessageDto(s, o, c.last) : null })) };
   });
   app.delete('/orgs/:orgId/agents/:agentId/chat', async (req): Promise<ChatHistoryResponse> => {
     const { o, agent } = agentOf(req);

@@ -87,6 +87,20 @@ export const chatMessages = sqliteTable(
       .$type<Array<{ name: string; path: string; mime?: string }>>()
       .notNull()
       .default([]),
+    /**
+     * `message` — an ordinary turn. The agent also speaks up on its own:
+     * `ask` — it needs the owner to unblock a task (`refs` names it);
+     * `update` — a task the conversation started moved (finished, sent for review);
+     * `work` — the tasks and goals a chat turn captured, so the record stays visible in the thread.
+     */
+    kind: text('kind', { enum: ['message', 'ask', 'update', 'work'] }).notNull().default('message'),
+    /** The tasks and goals a message is about. */
+    refs: text('refs', { mode: 'json' })
+      .$type<Array<{ kind: 'issue' | 'goal'; id: string }>>()
+      .notNull()
+      .default([]),
+    /** When the owner saw an agent message (null: unread). Operator messages are stored read. */
+    readAt: integer('read_at'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('chat_agent_idx').on(t.orgId, t.agentId, t.createdAt)],

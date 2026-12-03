@@ -170,7 +170,7 @@ export function Overview() {
         </div>
 
         <div className="today-side">
-          <Section id="t-now" title="Working now" count={running.length} action={<Link to={`${base}/team`}>Team</Link>}>
+          <Section id="t-now" title="Working now" count={running.length} action={<Link to={`${base}/agents`}>Agents</Link>}>
             {live.data === undefined ? <Loading lines={2} /> : running.length || queued.length ? (
               <ul className="now-list">
                 {[...running, ...queued].slice(0, 5).map((r) => {

@@ -13,22 +13,21 @@ import { AgentActions } from '../OrgChart.js';
 import { BrowserTab } from './BrowserTab.js';
 import { ConnectorsTab } from './ConnectorsTab.js';
 import { MemoryTab } from './MemoryTab.js';
-import { ChatTab, RunsTab, TasksTab } from './RunsChat.js';
+import { RunsTab, TasksTab } from './RunsChat.js';
 import { ScorecardTab } from './ScorecardTab.js';
 import { Icon, type IconName } from '../../components/icons.js';
 import { SkillsTab } from './SkillsTab.js';
-import { onOwner, useLiveRuns, useOpenIssues, useRecentlyDone } from '../../lib/work.js';
-import { describe } from '../Team.js';
+import { describeAgent as describe, onOwner, useLiveRuns, useOpenIssues, useRecentlyDone } from '../../lib/work.js';
 import { initials } from '../setup/TeamStep.js';
 
-/** Chat comes first: opening an agent lands you in the conversation with it. */
+/** The full profile. Chat links back to the conversation, which is where opening an agent lands. */
 const TABS: ReadonlyArray<{ id: string; label: string; icon: IconName }> = [
   { id: 'chat', label: 'Chat', icon: 'chat' }, { id: 'tasks', label: 'Tasks', icon: 'task' }, { id: 'runs', label: 'Runs', icon: 'runs' }, { id: 'config', label: 'Config', icon: 'tune' },
   { id: 'skills', label: 'Skills', icon: 'skills' }, { id: 'connectors', label: 'Connectors', icon: 'connectors' }, { id: 'memory', label: 'Memory', icon: 'memory' },
   { id: 'scorecard', label: 'Scorecard', icon: 'scorecard' }, { id: 'browser', label: 'Browser', icon: 'browser' },
 ];
 
-function ConfigTab({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
+export function ConfigTab({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   const { org, base } = useOrg();
   const dir = useDirectory(org.id);
   const budget = useQuery(k(org.id, 'agent', agent.id, 'budget'), () => api.agentBudget(org.id, agent.id), { events: ['run.finished', 'budget.'], orgId: org.id });
@@ -130,7 +129,7 @@ function AgentBrief({ agent }: { agent: Agent }) {
 
 export function AgentPage() {
   const { org, base } = useOrg();
-  const { agent: slug = '', tab = 'chat' } = useParams();
+  const { agent: slug = '', tab = 'config' } = useParams();
   const dir = useDirectory(org.id);
   const [editing, setEditing] = useState(false);
   const [more, setMore] = useState(false);
@@ -153,7 +152,7 @@ export function AgentPage() {
     <div className="page">
       <header className="page-head">
         <div className="page-head-text">
-          <nav className="crumbs" aria-label="Breadcrumb"><Link to={`${base}/chart`}>Org chart</Link><span aria-hidden="true">/</span><span>{dir.dept(agent.deptId)?.name}</span></nav>
+          <nav className="crumbs" aria-label="Breadcrumb"><Link to={`${base}/agents`}>Agents</Link><span aria-hidden="true">/</span><span>{dir.dept(agent.deptId)?.name}</span></nav>
           <h1 className="page-title-icon"><span className="page-icon page-icon-agent"><Icon name="agent" size={22} /></span>{agent.name}</h1>
           <p className="row agent-sub"><span>{agent.role}</span><Status value={agent.status} label={agent.status === 'paused' && agent.pausedReason ? `Paused: ${agent.pausedReason}` : undefined} />{dir.dept(agent.deptId)?.leadAgentId === agent.id ? <Chip tone="info">Lead</Chip> : null}</p>
         </div>
@@ -174,7 +173,6 @@ export function AgentPage() {
       {tab === 'memory' ? <MemoryTab agent={agent} /> : null}
       {tab === 'scorecard' ? <ScorecardTab agent={agent} /> : null}
       {tab === 'runs' ? <RunsTab agent={agent} /> : null}
-      {tab === 'chat' ? <ChatTab key={agent.id} agent={agent} /> : null}
       {tab === 'tasks' ? <TasksTab agent={agent} /> : null}
       {tab === 'browser' ? <BrowserTab agent={agent} /> : null}
       {!TABS.some((t) => t.id === tab) ? <Empty icon="search" title="No such section" /> : null}

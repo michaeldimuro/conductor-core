@@ -619,11 +619,21 @@ export interface RuntimeService extends RunControl {
   /** One-shot chat turn with an agent outside the issue loop (messaging gateways / UI). */
   chat(
     orgId: string, agentId: string, message: string,
-    opts?: { issueId?: string | null; history?: boolean; attachments?: ChatMessage['attachments'] },
+    opts?: {
+      issueId?: string | null; history?: boolean; attachments?: ChatMessage['attachments'];
+      /** A message of this conversation the owner is replying to; replying to an `ask` answers the task it is about. */
+      replyTo?: string | null;
+    },
   ): Promise<{ reply: string; runId: string; messageId?: string }>;
   /** `history: true` chat turns with an agent, oldest first (the newest `limit`, optionally before a timestamp). */
   chatHistory(orgId: string, agentId: string, opts?: { limit?: number; before?: number }): ChatMessage[];
   clearChat(orgId: string, agentId: string): void;
+  /** Every conversation of the org with its last message, what the owner has not seen, and the agent's questions still waiting on them. */
+  conversations(orgId: string): Array<{ agentId: string; last: ChatMessage | null; unread: number; asks: number }>;
+  /** Record something the owner did from the conversation (a slash command filed a task or goal), with no run. */
+  noteChat(orgId: string, agentId: string, note: { body: string; refs: ChatMessage['refs'] }): ChatMessage;
+  /** The owner opened the conversation: its agent messages are read. */
+  markChatRead(orgId: string, agentId: string): number;
   /** One stored chat message of the organization, or null. */
   findChatMessage?(orgId: string, id: string): ChatMessage | null;
 }

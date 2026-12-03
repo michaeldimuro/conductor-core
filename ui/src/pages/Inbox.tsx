@@ -49,7 +49,7 @@ export function Inbox() {
           <span className="all-clear-mark" aria-hidden="true"><Icon name="check" size={22} strokeWidth={2.5} /></span>
           <h2>{filter ? `No ${needLabel(filter).toLowerCase()} items` : 'You are all caught up'}</h2>
           <p className="dim">{working.length ? `${working.map((r) => dir.agentName(r.agentId)).join(', ')} ${working.length === 1 ? 'is' : 'are'} working. You will see it here the moment anyone needs a decision.` : 'Agents bring approvals, questions and finished work here.'}</p>
-          <div className="row"><Link className="btn" to={base}>Back to Today</Link><Link className="btn btn-quiet" to={`${base}/issues`}>All tasks</Link></div>
+          <div className="row"><Link className="btn" to={`${base}/agents`}>Back to your agents</Link><Link className="btn btn-quiet" to={`${base}/issues`}>All tasks</Link></div>
         </div>
       )}
     </div>

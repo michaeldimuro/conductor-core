@@ -318,7 +318,7 @@ export class RunExecutor {
       const job: WorkerJob = { adapterId: primary.adapterId, ctx, chain };
 
       this.journal.setPhase(run.id, 'execute');
-      this.k.bus.emit('run.started', { orgId: org.id, runId: run.id, agentId: agent.id, issueId: entry.issueId });
+      this.k.bus.emit('run.started', { orgId: org.id, runId: run.id, agentId: agent.id, issueId: entry.issueId, trigger: req.trigger });
       this.k.audit.record({
         orgId: org.id, actor: { kind: 'agent', id: agent.id, runId: run.id }, action: 'run.started', entityKind: 'run', entityId: run.id,
         runId: run.id, issueId: entry.issueId ?? undefined, data: { trigger: req.trigger, provider: primary.adapterId, model: primary.model, mode, skippedProviders: skipped },

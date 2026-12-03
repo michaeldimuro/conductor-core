@@ -13,6 +13,7 @@ import { isCorrection } from '../memory/corrections.js';
 import { JobQueue } from './jobs.js';
 import { RunJournal } from './journal.js';
 import { ChatHistory } from './chat-history.js';
+import { ChatHerald } from './chat-herald.js';
 import { RunExecutor } from './executor.js';
 import { Scheduler, type JobHandler } from './scheduler.js';
 import { ProcessSupervisor } from './supervisor.js';
@@ -44,6 +45,7 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   const startedAt = k.clock.now();
   const journal = new RunJournal(k);
   const history = new ChatHistory(k);
+  const herald = new ChatHerald(k, d, history);
   const queue = new JobQueue(k, `conductord-${process.pid}-${randomUUID().slice(0, 8)}`);
   const supervisor = d.supervisor ?? new ProcessSupervisor({ pluginDir: k.paths.adapters, log: k.log });
   const executor = new RunExecutor(k, d, journal, supervisor);
@@ -151,6 +153,8 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
     async start() {
       recoverInFlight(k, d, journal, scheduler);
       unsubs.push(k.bus.on('run.started', () => power.set(true)));
+      herald.start();
+      unsubs.push(() => herald.stop());
       unsubs.push(startOtelExport(k, journal));
       scheduler.start();
       const everyMinute = () => {
@@ -224,21 +228,35 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
       // The UI conversation: keep both sides and replay the recent turns into the next one.
       const agent = d.org.getAgent(orgId, agentId);
       const prior = history.list(orgId, agentId, { limit: 40 });
+      // Replying to the agent's question answers the task it is blocked on, then the agent acknowledges in the chat.
+      const ask = opts.replyTo ? history.get(orgId, opts.replyTo) : null;
+      if (opts.replyTo && (!ask || ask.agentId !== agentId)) throw notFound('chat message', opts.replyTo);
+      const answered = ask ? herald.answerAsk(orgId, ask, message) : null;
+      const context = herald.openThreads(orgId, agentId);
+      const mentioned = mentionedAgents(message, d.org.listAgents(orgId).filter((a) => a.id !== agentId && a.status !== 'terminated'));
+      const mentionNote = mentioned.length
+        ? `(The owner mentioned ${mentioned.map((a) => `@${a.slug} (${a.name}, ${a.role})`).join(', ')}. Bring them in on this: hand them their part with \`conductor-tasks__delegate\`, \`hand_off\` or \`create_issue\` assigned to them, then tell the owner who is doing what.)\n\n`
+        : '';
+      const note = mentionNote + (answered
+        ? `(The owner is answering your question on #${answered.number} "${answered.title}". Their answer is posted on the task and the task is reopened, so you will pick it up in your next work run. Acknowledge in a sentence or two; say what you will do next, and ask now if anything is still unclear.)\n\n`
+        : ask ? `(The owner is replying to your earlier message: "${ask.body.slice(0, 300)}")\n\n` : '');
       // Attached files are copied into the artifact store under the message's id, where the agent can open them.
       const id = newId('chatMessage');
       const stored = storeChatAttachments(k.paths, d.org.getOrg(orgId).slug, id, opts.attachments ?? []);
       let mine;
       try {
-        mine = history.append(orgId, agentId, { id, role: 'user', body: message, attachments: stored.attachments });
+        mine = history.append(orgId, agentId, { id, role: 'user', body: message, attachments: stored.attachments, refs: ask?.refs ?? [] });
       } catch (err) {
         stored.discard();
         throw err;
       }
       k.bus.emit('chat.message', { orgId, agentId, messageId: mine.id, role: 'user' });
       try {
-        const res = await chatTurn(orgId, agentId, history.prompt(prior, message, agent.name, mine.attachments), message, opts.issueId ?? null, true);
-        const reply = history.append(orgId, agentId, { role: 'agent', body: res.reply, runId: res.runId });
+        const prompt = history.prompt(prior, `${note}${message}`, agent.name, mine.attachments, context);
+        const res = await chatTurn(orgId, agentId, prompt, message, opts.issueId ?? answered?.id ?? null, true);
+        const reply = history.append(orgId, agentId, { role: 'agent', body: res.reply, runId: res.runId, refs: answered ? [{ kind: 'issue', id: answered.id }] : [] });
         k.bus.emit('chat.message', { orgId, agentId, messageId: reply.id, role: 'agent' });
+        herald.captureWork(orgId, agentId, res.runId);
         return { ...res, messageId: reply.id };
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
@@ -251,6 +269,25 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
     chatHistory(orgId, agentId, opts = {}) {
       d.org.getAgent(orgId, agentId);
       return history.list(orgId, agentId, opts);
+    },
+
+    noteChat(orgId, agentId, note) {
+      d.org.getAgent(orgId, agentId);
+      const m = history.append(orgId, agentId, { role: 'user', body: note.body, kind: 'work', refs: note.refs });
+      k.bus.emit('chat.message', { orgId, agentId, messageId: m.id, role: 'user' });
+      return m;
+    },
+
+    conversations(orgId) {
+      const open = herald.openAsks(orgId);
+      return history.summaries(orgId).map((c) => ({ ...c, asks: open.get(c.agentId) ?? 0 }));
+    },
+
+    markChatRead(orgId, agentId) {
+      d.org.getAgent(orgId, agentId);
+      const changed = history.markRead(orgId, agentId);
+      if (changed) k.bus.emit('chat.message', { orgId, agentId, messageId: '', role: 'user' });
+      return changed;
     },
 
     findChatMessage(orgId, id) {
@@ -318,6 +355,12 @@ export function createRuntime(kernel: Kernel, deps: RuntimeDeps): Runtime {
   };
 
   return runtime;
+}
+
+/** Agents named with `@slug` (or `@Name`) in an owner's message. */
+export function mentionedAgents<A extends { slug: string; name: string }>(message: string, agents: A[]): A[] {
+  const words = new Set([...message.matchAll(/(?:^|[^\w@])@([\w.-]+)/g)].map((m) => m[1]!.toLowerCase().replace(/[.-]+$/, '')));
+  return agents.filter((a) => words.has(a.slug.toLowerCase()) || words.has(a.name.toLowerCase().replace(/\s+/g, '')));
 }
 
 export type { RuntimeDeps, RuntimeOptions, RunRequest, RunSummary } from './types.js';

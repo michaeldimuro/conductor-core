@@ -56,7 +56,7 @@ describe('dashboard uploads', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mockup.png'), 'png');
     h.runtime.chatHistory.mockReturnValue([{
-      id: 'chm_1', orgId: h.orgA.id, agentId: h.agent.id, role: 'user', body: 'thoughts?', runId: null, error: null, createdAt: 1,
+      id: 'chm_1', orgId: h.orgA.id, agentId: h.agent.id, role: 'user', body: 'thoughts?', runId: null, error: null, createdAt: 1, kind: 'message', refs: [], readAt: 1,
       attachments: [{ name: 'mockup.png', path: join(dir, 'mockup.png'), mime: 'image/png' }],
     }]);
     const [msg] = (await call('GET', `/orgs/${h.orgA.slug}/agents/${h.agent.id}/chat`)).json().messages;

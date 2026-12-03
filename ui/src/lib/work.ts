@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import type { Approval, BrowserSessionDto, Issue, Run } from './api.js';
+import type { Agent, Approval, BrowserSessionDto, Issue, Run } from './api.js';
+import { ago } from './format.js';
 import { k } from './org.js';
 import { useQuery, type QueryResult } from './query.js';
 import { useOpenTakeovers } from '../components/takeover.js';
@@ -106,4 +107,20 @@ export function markSeen(orgId: string): void {
   } catch {
     /* storage blocked: everything just reads as new */
   }
+}
+
+/** Where an agent stands right now, as one line: working, waiting on the owner, queued, idle or paused. */
+export type AgentState = 'working' | 'waiting' | 'queued' | 'idle' | 'paused';
+
+export function describeAgent(agent: Agent, live: Run[], open: Issue[], last: Run | undefined, base: string): { state: AgentState; line: string; to?: string } {
+  if (agent.status === 'paused') return { state: 'paused', line: agent.pausedReason ? `Paused: ${agent.pausedReason}` : 'Paused' };
+  const blocked = open.find((i) => i.assigneeAgentId === agent.id && onOwner(i, open));
+  const run = live.find((r) => r.agentId === agent.id && r.status === 'running');
+  if (run) {
+    const issue = run.issueId ? open.find((i) => i.id === run.issueId) : undefined;
+    return { state: 'working', line: issue ? `Working on #${issue.number} ${issue.title}` : run.phase ? `Working: ${run.phase}` : 'Working', to: `${base}/runs/${run.id}` };
+  }
+  if (blocked) return { state: 'waiting', line: `${blocked.status === 'blocked' ? 'Waiting on you' : 'Ready for your review'}: #${blocked.number} ${blocked.title}`, to: `${base}/issues/${blocked.number}` };
+  if (live.some((r) => r.agentId === agent.id)) return { state: 'queued', line: 'Up next in the queue' };
+  return { state: 'idle', line: last ? `Idle · last worked ${ago(last.endedAt ?? last.createdAt)}` : 'Has not worked yet' };
 }

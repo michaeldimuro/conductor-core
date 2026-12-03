@@ -4,13 +4,13 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import type { Organization, StatusResponse } from '../lib/api.js';
 import { live, useLiveState } from '../lib/live.js';
-import { AgentTree } from './agent-tree.js';
 import { useAction, useQuery } from '../lib/query.js';
 import { setTheme, useTheme, type Theme } from '../lib/theme.js';
 import { Button, ConfirmButton, Lamp, Logo, Modal, Toasts } from './ui.js';
 import { Icon } from './icons.js';
 import { CommandPalette } from './command.js';
 import { NAV_GROUPS, NAV_ITEMS } from './nav.js';
+import { ChatBadge } from '../pages/Chat.js';
 import { SETUP_STEPS, useOnboarding } from '../lib/setup.js';
 import { k } from '../lib/org.js';
 import { useNeeds } from '../lib/work.js';
@@ -288,7 +288,7 @@ export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Orga
             <div className="rail-group">
               <h2 className="rail-title">{g.label}</h2>
               <ul className="rail-main">
-                {g.items.map((n) => <li key={n.to}><NavLink to={base + n.to} end={n.end}><Icon name={n.icon} className="nav-icon" /><span className="grow">{n.label}</span>{n.to === '/inbox' && org ? <NeedsBadge orgId={org.id} /> : <kbd className="rail-key" aria-hidden="true">{n.key}</kbd>}</NavLink></li>)}
+                {g.items.map((n) => <li key={n.to}><NavLink to={base + n.to} end={n.end}><Icon name={n.icon} className="nav-icon" /><span className="grow">{n.label}</span>{n.to === '/inbox' && org ? <NeedsBadge orgId={org.id} /> : n.to === '/agents' && org ? <ChatBadge orgId={org.id} /> : <kbd className="rail-key" aria-hidden="true">{n.key}</kbd>}</NavLink></li>)}
               </ul>
             </div>
             </Fragment>
@@ -302,7 +302,6 @@ export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Orga
               </NavLink>
             </li>
           </ul>
-          {base && org ? <AgentTree orgId={org.id} base={base} /> : null}
         </nav>
         <div className="rail-foot">
           <button type="button" className="rail-foot-btn" onClick={() => setTheme(THEME_NEXT[theme])}><Icon name={theme} size={14} />{THEME_LABEL[theme]}</button>
@@ -353,10 +352,10 @@ export function Shell({ orgs, org, children }: { orgs: Organization[]; org: Orga
       <nav className="tabbar" aria-label="Quick navigation">
         {base && org ? (
           <>
-            <NavLink to={base} end><Icon name="overview" size={20} />Today</NavLink>
+            <NavLink to={`${base}/agents`}><Icon name="conversation" size={20} />Agents<ChatBadge orgId={org.id} /></NavLink>
+            <NavLink to={`${base}/today`}><Icon name="overview" size={20} />Today</NavLink>
             <NavLink to={`${base}/inbox`}><Icon name="notify" size={20} />Needs you<NeedsBadge orgId={org.id} /></NavLink>
             <NavLink to={`${base}/issues`}><Icon name="issues" size={20} />Issues</NavLink>
-            <NavLink to={`${base}/team`}><Icon name="agents" size={20} />Team</NavLink>
           </>
         ) : <NavLink to="/approvals"><Icon name="approvals" size={20} />Approvals{pending > 0 ? <span className="badge">{pending}</span> : null}</NavLink>}
         <button type="button" onClick={() => setDrawer(true)}><Icon name="menu" size={20} />More</button>

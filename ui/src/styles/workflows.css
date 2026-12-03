@@ -95,22 +95,11 @@ a.need-title:hover { color: var(--accent-hover); }
 .all-clear p { max-width: 44ch; }
 
 /* ── Team ── */
-.team-list { display: grid; gap: 10px; }
-.team-card { position: relative; border-radius: var(--r-2); background: var(--glass); border: 1px solid var(--line-soft); transition: border-color 0.15s; }
-.team-card:hover { border-color: var(--line); }
-.team-card-main { display: flex; align-items: center; gap: 14px; padding: 14px 16px; color: var(--ink); }
-.team-card-main:hover { color: var(--ink); }
-.team-card-text { display: grid; gap: 3px; min-width: 0; }
 .team-line { font-size: 14px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .team-line-working { color: var(--go); }
 .team-line-waiting { color: var(--warn); }
-.team-stats { font-size: 12px; }
-.team-caret { color: var(--ink-3); }
-.team-card:has(.team-jump) .team-card-main { padding-right: 120px; }
-.team-jump { position: absolute; right: 44px; top: 50%; transform: translateY(-50%); padding: 6px 12px; border-radius: 10px; background: var(--panel-2); font-size: 12.5px; font-weight: 600; }
 .is-waiting { border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
 .is-paused { opacity: 0.7; }
-.team-foot { text-align: center; font-size: 13px; }
 
 /* ── Task list (phones by default, "List" on wider screens) ── */
 .task-list { display: grid; gap: 12px; min-width: 0; }
@@ -199,8 +188,6 @@ a.need-title:hover { color: var(--accent-hover); }
   @media (prefers-reduced-motion: no-preference) { .modal[open] { animation: sheet 0.32s var(--ease) both; } @keyframes sheet { from { transform: translateY(40px); opacity: 0; } } }
   .need-actions { flex-wrap: wrap; }
   .need-actions .btn-primary { flex: 1 1 auto; }
-  .team-jump { display: none; }
-  .team-card:has(.team-jump) .team-card-main { padding-right: 16px; }
 }
 
 /* The board fills the screen height; the list must not stretch with it. */

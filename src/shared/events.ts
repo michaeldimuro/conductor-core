@@ -58,7 +58,8 @@ export interface DomainEvents {
   'meeting.turn': { orgId: string; meetingId: string; turnId: string; speaker: string; status: 'done' | 'working' | 'failed' };
   /** A meeting started, ended, or its action items changed. */
   'meeting.updated': { orgId: string; meetingId: string; status: 'live' | 'ended' };
-  'run.started': { orgId: string; runId: string; agentId: string; issueId: string | null };
+  /** `trigger` tells a chat turn (`chat`) from loop work, so the conversation can follow its own run live. */
+  'run.started': { orgId: string; runId: string; agentId: string; issueId: string | null; trigger?: string };
   'run.event': { orgId: string; runId: string; seq: number; event: unknown };
   'run.paused': { orgId: string; runId: string; reason: string };
   'run.resumed': { orgId: string; runId: string };

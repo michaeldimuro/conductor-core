@@ -174,6 +174,9 @@ export class ConductorClient {
   chatWithAgent = (org: string, agent: string, input: t.ChatRequest) => this.post<t.ChatResponse>(`${this.agent(org, agent)}/chat`, input);
   chatHistory = (org: string, agent: string, query?: { limit?: number; before?: number }) => this.get<t.ChatHistoryResponse>(`${this.agent(org, agent)}/chat`, query);
   clearChat = (org: string, agent: string) => this.del<t.ChatHistoryResponse>(`${this.agent(org, agent)}/chat`);
+  noteChat = (org: string, agent: string, input: { body: string; refs: Array<{ kind: 'issue' | 'goal'; id: string }> }) => this.post<t.ChatMessageDto>(`${this.agent(org, agent)}/chat/notes`, input);
+  markChatRead = (org: string, agent: string) => this.post<{ changed: number }>(`${this.agent(org, agent)}/chat/read`);
+  listConversations = (org: string) => this.get<t.ConversationsResponse>(`/orgs/${e(org)}/conversations`);
 
   /* ── Goals / projects ── */
   listGoals = (org: string, query?: { ownerAgentId?: string; deptId?: string; status?: t.Goal['status'] }) => this.get<t.Goal[]>(`/orgs/${e(org)}/goals`, query);

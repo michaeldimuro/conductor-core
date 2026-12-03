@@ -13,8 +13,8 @@ import { AgentPage } from './pages/agent/AgentPage.js';
 import { Approvals } from './pages/Approvals.js';
 import { Artifacts } from './pages/Artifacts.js';
 import { Board } from './pages/Board.js';
+import { Chat } from './pages/Chat.js';
 import { Inbox } from './pages/Inbox.js';
-import { Team } from './pages/Team.js';
 import { Connectors } from './pages/Connectors.js';
 import { Costs } from './pages/Costs.js';
 import { Goals } from './pages/Goals.js';
@@ -46,6 +46,12 @@ function NotFound({ what }: { what: string }) {
   );
 }
 
+/** Conversations used to live under /chat. */
+function ChatRedirect() {
+  const { agent } = useParams();
+  return <Navigate to={`../../agents/${agent ?? ''}`} replace />;
+}
+
 function Home({ orgs }: { orgs: Organization[] }) {
   if (orgs.length === 0) return <Navigate to="/new-org" replace />;
   const remembered = lastOrg();
@@ -65,11 +71,15 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
     <OrgContext.Provider value={value}>
       <ApprovalRefs org={value.org}>
       <Routes>
-        <Route index element={<Overview />} />
+        <Route index element={<Navigate to="agents" replace />} />
+        <Route path="agents" element={<Chat />} />
+        <Route path="chat" element={<Navigate to="../agents" replace />} />
+        <Route path="chat/:agent" element={<ChatRedirect />} />
+        <Route path="today" element={<Overview />} />
         <Route path="setup" element={<Setup />} />
         <Route path="setup/:step" element={<Setup />} />
         <Route path="inbox" element={<Inbox />} />
-        <Route path="team" element={<Team />} />
+        <Route path="team" element={<Navigate to="../agents" replace />} />
         <Route path="issues" element={<Board />} />
         <Route path="issues/:issue" element={<IssueDetail />} />
         <Route path="routines" element={<Routines />} />
@@ -82,7 +92,7 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
         <Route path="chart" element={<OrgChart />} />
         <Route path="meetings" element={<Meetings />} />
         <Route path="meetings/:meetingId" element={<MeetingRoom />} />
-        <Route path="agents/:agent" element={<AgentPage />} />
+        <Route path="agents/:agent" element={<Chat />} />
         <Route path="agents/:agent/:tab" element={<AgentPage />} />
         <Route path="runs/:runId" element={<RunView />} />
         <Route path="costs" element={<Costs />} />
