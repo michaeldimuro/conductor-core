@@ -146,7 +146,8 @@ describe.skipIf(!ready)('web console: models and provider accounts', () => {
     await page.goto(origin);
     await page.getByLabel('Token').fill(token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('heading', { name: 'Model Picker Co', level: 1 }).waitFor();
+    await page.waitForURL(/\/o\/[^/]+\/agents/);
+    await page.locator('#content h1').first().waitFor();
   }, 60_000);
 
   afterAll(async () => {
@@ -163,7 +164,7 @@ describe.skipIf(!ready)('web console: models and provider accounts', () => {
   const optionLabels = (select: ReturnType<Page['getByLabel']>) => select.locator('option').allTextContents();
 
   it('picks a Codex model and effort from the catalog and saves them', async () => {
-    await page.goto(`${origin}/o/${slug}/agents/${codexAgent.slug}`);
+    await page.goto(`${origin}/o/${slug}/agents/${codexAgent.slug}/config`);
     await page.getByRole('button', { name: 'Edit' }).first().click();
     const dialog = page.getByRole('dialog');
     const model = dialog.getByLabel('Primary model', { exact: true });
@@ -192,7 +193,7 @@ describe.skipIf(!ready)('web console: models and provider accounts', () => {
   });
 
   it('offers the Claude aliases for an agent that inherits the org default', async () => {
-    await page.goto(`${origin}/o/${slug}/agents/${claudeAgent.slug}`);
+    await page.goto(`${origin}/o/${slug}/agents/${claudeAgent.slug}/config`);
     await page.getByRole('button', { name: 'Edit' }).first().click();
     const dialog = page.getByRole('dialog');
     const override = dialog.getByLabel('Model override', { exact: true });
@@ -240,7 +241,7 @@ describe.skipIf(!ready)('web console: models and provider accounts', () => {
     // never depends on the login test having finished.
     await page.getByRole('region', { name: 'Codex account' }).getByText(/^(Logged in with ChatGPT account|Not logged in)$/).waitFor({ timeout: CLI_WAIT });
     expect(await overflow()).toBeLessThanOrEqual(0);
-    await page.goto(`${origin}/o/${slug}/agents/${codexAgent.slug}`);
+    await page.goto(`${origin}/o/${slug}/agents/${codexAgent.slug}/config`);
     // On a phone the agent's secondary actions sit behind Actions.
     await page.getByRole('button', { name: 'Actions', exact: true }).click();
     await page.getByRole('button', { name: 'Edit' }).first().click();

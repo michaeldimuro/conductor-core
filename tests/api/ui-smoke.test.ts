@@ -85,7 +85,8 @@ describe.skipIf(!ready)('web console smoke test', () => {
     await page.getByRole('heading', { name: 'Sign in to this console' }).waitFor();
     await page.getByLabel('Token').fill(token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('heading', { name: 'Smoke Test Co', level: 1 }).waitFor();
+    await page.waitForURL(/\/o\/[^/]+\/agents/);
+    await page.locator('#content h1').first().waitFor();
     expect(await page.getByText('Conductor is exposed to your network').count()).toBe(0);
     clean('sign-in');
   });
@@ -103,14 +104,15 @@ describe.skipIf(!ready)('web console smoke test', () => {
     clean('guided setup');
   });
 
-  it('renders the owner workflows: Today, Needs you, Team and the phone task list', async () => {
-    await page.goto(`${origin}/o/${slug}`);
+  it('renders the owner workflows: Today, Needs you, Agents and the phone task list', async () => {
+    await page.goto(`${origin}/o/${slug}/today`);
     await page.getByRole('heading', { name: 'Needs you' }).first().waitFor();
     await page.getByRole('heading', { name: 'Recently done' }).waitFor();
     await page.goto(`${origin}/o/${slug}/inbox`);
     await page.getByRole('heading', { name: 'Needs you', level: 1 }).waitFor();
     await page.getByRole('button', { name: 'Approve' }).first().waitFor();
     await page.goto(`${origin}/o/${slug}/team`);
+    await page.waitForURL(/\/agents/);
     await page.getByText('Ada Tester').first().waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${origin}/o/${slug}/issues`);
@@ -125,7 +127,7 @@ describe.skipIf(!ready)('web console smoke test', () => {
     const b = `/o/${slug}`;
     const a = `${b}/agents/${agentSlug}`;
     const routes = [
-      '/new-org', '/approvals', b, `${b}/inbox`, `${b}/team`, `${b}/issues`, `${b}/issues?view=board`, `${b}/issues?view=tree`, `${b}/issues/1`,
+      '/new-org', '/approvals', b, `${b}/today`, `${b}/agents`, `${b}/inbox`, `${b}/issues`, `${b}/issues?view=board`, `${b}/issues?view=tree`, `${b}/issues/1`,
       `${b}/goals`, `${b}/artifacts`, `${b}/chart`, `${b}/costs`, `${b}/skills`, `${b}/connectors`, `${b}/activity`,
       ...['interview', 'models', 'team', 'connectors', 'skills', 'guardrails', 'launch'].map((st) => `${b}/setup/${st}`),
       ...['', 'tasks', 'runs', 'config', 'skills', 'connectors', 'memory', 'scorecard', 'browser'].map((t) => (t ? `${a}/${t}` : a)),

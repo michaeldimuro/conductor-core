@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, ConfirmButton, ErrorNote, Status } from './ui.js';
 import { IssueForm } from './IssueForm.js';
@@ -20,6 +20,7 @@ import { STATUS_LABEL, k, useDirectory, useOrg } from '../lib/org.js';
 import { useAction, useQuery } from '../lib/query.js';
 import { readAutoplay, speaker, useVoiceReady, writeAutoplay } from '../lib/voice.js';
 import { ARTIFACT_EVENTS } from '../pages/Artifacts.js';
+import { usePhone } from '../lib/media.js';
 
 /** First-conversation prompts: how an owner usually opens with a new colleague. */
 const STARTERS = [
@@ -47,6 +48,50 @@ function WorkLink({ link }: { link: ChatLinkDto }) {
       <span className="grow truncate">{link.number != null ? <span className="muted">#{link.number} </span> : null}{link.title}</span>
       <Status value={link.status} label={STATUS_LABEL[link.status as keyof typeof STATUS_LABEL] ?? undefined} />
     </Link>
+  );
+}
+
+/**
+ * On a phone the conversation fills the screen. iOS does not shrink the page
+ * when the keyboard opens (it pans it instead), so the visible height is
+ * followed and the page pinned to the top: the composer sits on the keyboard
+ * and the header stays in view.
+ */
+function useKeyboardHeight(on: boolean) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!on || !vv) return;
+    const root = document.documentElement;
+    const fit = () => {
+      root.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+      if (window.scrollY) window.scrollTo(0, 0);
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+      root.style.removeProperty('--app-h');
+    };
+  }, [on]);
+}
+
+/** A small menu behind a "⋯" button, closed by a tap outside it. */
+function MoreMenu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, []);
+  return (
+    <details className="chat-more" ref={ref}>
+      <summary className="btn btn-quiet btn-sm" aria-label={label} title={label}><Icon name="more" size={18} /></summary>
+      <div className="chat-more-menu" role="menu">{children}</div>
+    </details>
   );
 }
 
@@ -93,6 +138,8 @@ export function ChatThread({ agent, onProfile }: { agent: Agent; onProfile?: (ta
   const [viewing, setViewing] = useState<{ file: ViewerFile; list: ViewerFile[] } | null>(null);
   const voice = useVoiceReady();
   const [readAloud, setReadAloud] = useState(readAutoplay);
+  const phone = usePhone();
+  useKeyboardHeight(phone);
 
   // Answering follows the conversation: when the agent's latest word is an open question, the reply answers it.
   const lastAgent = [...messages].reverse().find((m) => m.role === 'agent');
@@ -179,18 +226,30 @@ export function ChatThread({ agent, onProfile }: { agent: Agent; onProfile?: (ta
     input.current?.focus();
   };
 
+  const readAloudToggle = voice.ready ? (
+    <label className="check-inline" title="Speak every reply in this agent's voice">
+      <input type="checkbox" checked={readAloud} onChange={(e) => { setReadAloud(e.target.checked); writeAutoplay(e.target.checked); if (e.target.checked) speaker.unlock(); else speaker.stop(); }} />
+      Read replies aloud
+    </label>
+  ) : null;
+  const clearButton = messages.length ? <ConfirmButton icon="remove" small variant="quiet" label="Clear conversation" title="Clear chat history" confirmLabel="Clear"
+    message={`Deletes this conversation with ${agent.name}. The runs and tasks behind it stay.`} onConfirm={() => clear.run()} /> : null;
+  const sendLabel = isCommand ? 'Run' : replyLink ? 'Answer' : 'Send';
+  // Phones swap the mic for the send button once there is something to send, as messaging apps do.
+  const showSend = !voice.ready || !!draft.trim() || hasFiles || send.busy;
+
   return (
-    <div className="chat">
-      <div className="chat-tools">
-        {voice.ready ? (
-          <label className="check-inline" title="Speak every reply in this agent's voice">
-            <input type="checkbox" checked={readAloud} onChange={(e) => { setReadAloud(e.target.checked); writeAutoplay(e.target.checked); if (e.target.checked) speaker.unlock(); else speaker.stop(); }} />
-            Read replies aloud
-          </label>
-        ) : null}
-        {messages.length ? <ConfirmButton icon="remove" small variant="quiet" label="Clear" title="Clear chat history" confirmLabel="Clear"
-          message={`Deletes this conversation with ${agent.name}. The runs and tasks behind it stay.`} onConfirm={() => clear.run()} /> : null}
-      </div>
+    <div className={`chat${phone ? ' chat-phone' : ''}`}>
+      {phone ? (
+        <MoreMenu label="Conversation options">
+          {readAloudToggle}
+          <button type="button" className="btn btn-quiet btn-sm" disabled={!draft.trim()} onClick={toTask}><Icon name="task" size={14} />File my message as a task</button>
+          {clearButton}
+        </MoreMenu>
+      ) : (
+        <div className="chat-tools">{readAloudToggle}{clearButton && <ConfirmButton icon="remove" small variant="quiet" label="Clear" title="Clear chat history" confirmLabel="Clear"
+          message={`Deletes this conversation with ${agent.name}. The runs and tasks behind it stay.`} onConfirm={() => clear.run()} />}</div>
+      )}
       <ol className="chat-log" aria-live="polite" ref={log}>
         {history.loading ? <li className="chat-empty muted">Loading the conversation…</li> : null}
         {!history.loading && messages.length === 0 && !pending ? (
@@ -236,10 +295,27 @@ export function ChatThread({ agent, onProfile }: { agent: Agent; onProfile?: (ta
         {replyLink ? (
           <div className="chat-replying">
             <Icon name="reply" size={13} />
-            <span className="grow truncate">Answering <strong>#{replyLink.number} {replyLink.title}</strong>: your reply goes on the task and {agent.name} picks it back up.</span>
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setReplyChoice(null)} aria-label="Send as an ordinary message instead">Not an answer</button>
+            <span className="grow truncate">Answering <strong>#{replyLink.number} {replyLink.title}</strong>{phone ? null : `: your reply goes on the task and ${agent.name} picks it back up.`}</span>
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setReplyChoice(null)} aria-label="Send as an ordinary message instead" title="Send as an ordinary message instead">
+              {phone ? <Icon name="close" size={14} /> : 'Not an answer'}
+            </button>
           </div>
         ) : null}
+        {phone ? (
+          <>
+            <PendingChips files={uploads.files} onRemove={uploads.remove} />
+            <div className="chat-compose-row">
+              <AttachButton onFiles={uploads.add} disabled={agent.status !== 'active'} />
+              <ChatComposer compact inputRef={input} value={draft} onChange={setDraft} onSubmit={submit} commands={commands} agents={teammates}
+                skills={caps.data?.skillNames ?? []} onRun={(c) => runCommand(c)} label={`Message ${agent.name}`}
+                placeholder={replyLink ? `Answer ${agent.name}…` : `Message ${agent.name}`} />
+              {showSend ? (
+                <Button icon="send" type="submit" variant="primary" className="chat-send" busy={send.busy} disabled={!canSend && !isCommand} aria-label={sendLabel}>{sendLabel}</Button>
+              ) : <MicButton disabled={uploads.busy || agent.status !== 'active'} onText={(text) => void send.run(text, true)} />}
+            </div>
+          </>
+        ) : (
+        <>
         <ChatComposer inputRef={input} value={draft} onChange={setDraft} onSubmit={submit} commands={commands} agents={teammates}
           skills={caps.data?.skillNames ?? []} onRun={(c) => runCommand(c)} label={`Message ${agent.name}`}
           placeholder={replyLink ? `Your answer for ${agent.name}…` : `Message ${agent.name}: direction, an idea, a question`} />
@@ -252,9 +328,11 @@ export function ChatThread({ agent, onProfile }: { agent: Agent; onProfile?: (ta
           <span className="row">
             {voice.ready ? <MicButton disabled={send.busy || uploads.busy || agent.status !== 'active'} onText={(text) => void send.run(text, true)} /> : null}
             <Button icon="task" variant="quiet" disabled={!draft.trim()} onClick={toTask} title="File your message as a task yourself instead of letting the agent decide">File as task</Button>
-            <Button icon="send" type="submit" variant="primary" busy={send.busy} disabled={!canSend && !isCommand} title={uploads.busy ? 'Waiting for uploads to finish' : undefined}>{isCommand ? 'Run' : replyLink ? 'Answer' : 'Send'}</Button>
+            <Button icon="send" type="submit" variant="primary" busy={send.busy} disabled={!canSend && !isCommand} title={uploads.busy ? 'Waiting for uploads to finish' : undefined}>{sendLabel}</Button>
           </span>
         </div>
+        </>
+        )}
         {drop.over ? <div className="file-drop-hint" aria-hidden="true"><Icon name="upload" size={18} />Drop to attach to your message</div> : null}
       </form>
       <ArtifactViewer file={viewing?.file ?? null} files={viewing?.list} onOpen={(f) => setViewing((v) => (v ? { ...v, file: f } : v))} onClose={() => setViewing(null)} />

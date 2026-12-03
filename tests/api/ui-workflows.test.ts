@@ -98,7 +98,7 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
   const card = (text: string) => page.locator('.need', { hasText: text });
 
   it('Today answers what needs me, ranked by what it unblocks', async () => {
-    await page.goto(`${origin}${base}`);
+    await page.goto(`${origin}${base}/today`);
     await page.getByText(/things need you/).waitFor();
     // The blocked task holds up another one, so it leads.
     await expect.poll(() => page.locator('.need .need-title').first().textContent()).toBe('Fix broken docs links');

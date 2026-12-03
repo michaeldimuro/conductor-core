@@ -5,7 +5,7 @@ import { ChatThread } from '../components/chat-thread.js';
 import type { ProfileTab } from '../components/chat-commands.js';
 import { Icon } from '../components/icons.js';
 import { IssueForm } from '../components/IssueForm.js';
-import { Empty, ErrorNote, Lamp, Loading, toneOf } from '../components/ui.js';
+import { Empty, ErrorNote, Lamp, Loading, Modal, toneOf } from '../components/ui.js';
 import { api } from '../lib/api.js';
 import type { Agent, ConversationDto, Run } from '../lib/api.js';
 import { buildAgentGroups, type AgentNode } from '../lib/agent-groups.js';
@@ -91,7 +91,9 @@ export function Chat() {
   // The work beside the conversation: shown by default where three columns fit, one click away elsewhere.
   const [showWork, setShowWork] = useState(() => window.matchMedia?.('(min-width: 1500px)').matches ?? true);
   const [profile, setProfile] = useState<ProfileTab | null>(null);
-  useEffect(() => setProfile(null), [slug]);
+  // Phones: the agent's tasks open as a sheet over the conversation.
+  const [tasksOpen, setTasksOpen] = useState(false);
+  useEffect(() => { setProfile(null); setTasksOpen(false); }, [slug]);
 
   const byAgent = useMemo(() => new Map((conversations.data?.conversations ?? []).map((c) => [c.agentId, c])), [conversations.data]);
   const groups = useMemo(() => buildAgentGroups(dir.staff, dir.departments), [dir.staff, dir.departments]);
@@ -147,7 +149,7 @@ export function Chat() {
       <aside className="convo-list" aria-label="Agents">
         <div className="convo-list-head">
           <span className="convo-list-title">
-            <strong>Agents</strong>
+            {agent ? <h2>Agents</h2> : <h1>Agents</h1>}
             <span className="muted">{[`${dir.staff.length} agent${dir.staff.length === 1 ? '' : 's'}`, summary].filter(Boolean).join(' · ')}</span>
           </span>
           {asks ? <span className="chat-kind-label is-open">{asks} waiting on you</span> : null}
@@ -183,27 +185,34 @@ export function Chat() {
             <button type="button" className="convo-who" onClick={() => setProfile('about')} title={`${agent.goal ? `${agent.goal}\n\n` : ''}Open ${agent.name}'s profile`}>
               <span className={`convo-avatar${working.has(agent.id) ? ' is-working' : ''}`} aria-hidden="true">{initials(agent.name)}</span>
               <span className="convo-who-text">
-                <strong>{agent.name}<span className="convo-role-inline">{agent.role}</span></strong>
-                <span className="muted truncate">{[dept?.name, `${stats!.done} done this week`, `${stats!.open} open`].filter(Boolean).join(' · ')}</span>
+                <h1 className="convo-who-name"><span className="truncate">{agent.name}</span><span className="convo-role-inline">{agent.role}</span></h1>
+                <span className="muted truncate convo-who-sub">{[dept?.name, `${stats!.done} done this week`, `${stats!.open} open`].filter(Boolean).join(' · ')}</span>
+                <span className="muted truncate convo-who-role">{working.has(agent.id) ? 'Working now · ' : ''}{agent.role}</span>
               </span>
             </button>
             <span className="grow" />
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setProfile('about')}><Icon name="persona" size={14} />Profile</button>
+            <button type="button" className="btn btn-quiet btn-sm convo-tasks-btn" onClick={() => setTasksOpen(true)} aria-label={`${agent.name}'s tasks`} title="Tasks">
+              <Icon name="tasks" size={18} />{stats!.open ? <span className="badge">{stats!.open}</span> : null}
+            </button>
+            <button type="button" className="btn btn-quiet btn-sm convo-profile-btn" onClick={() => setProfile('about')} aria-label="Profile" title="Profile"><Icon name="persona" size={14} /><span>Profile</span></button>
             <button type="button" className="btn btn-quiet btn-sm convo-work-toggle" onClick={() => setShowWork((v) => !v)} aria-pressed={showWork}>
               <Icon name="tasks" size={14} />{showWork ? 'Hide work' : 'Show work'}
             </button>
           </header>
           <ChatThread key={agent.id} agent={agent} onProfile={setProfile} />
           <AgentProfile agent={agent} tab={profile} onTab={setProfile} onClose={() => setProfile(null)} />
+          <Modal open={tasksOpen} onClose={() => setTasksOpen(false)} title={`${agent.name}'s work`} className="modal-tasks">
+            {tasksOpen ? <AgentTasks agent={agent} onAssign={() => { setTasksOpen(false); setAssigning(true); }} /> : null}
+          </Modal>
         </section>
       ) : null}
 
       {agent && showWork ? (
         <aside className="convo-work" aria-label={`${agent.name}'s work`}>
           <AgentTasks agent={agent} onAssign={() => setAssigning(true)} />
-          <IssueForm open={assigning} onClose={() => setAssigning(false)} defaults={{ assigneeAgentId: agent.id, status: 'todo' }} />
         </aside>
       ) : null}
+      {agent ? <IssueForm open={assigning} onClose={() => setAssigning(false)} defaults={{ assigneeAgentId: agent.id, status: 'todo' }} /> : null}
     </div>
   );
 }

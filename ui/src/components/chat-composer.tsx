@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import type { Agent } from '../lib/api.js';
 import type { ChatCommand } from './chat-commands.js';
 import { Icon } from './icons.js';
@@ -51,7 +51,7 @@ function suggestionsFor(before: string, commands: ChatCommand[], agents: Agent[]
  * commands, `/skill ` the agent's skills, and `@` teammates to bring in, by
  * name, handle or job.
  */
-export function ChatComposer({ value, onChange, onSubmit, commands, agents, skills, placeholder, label, inputRef, onRun }: {
+export function ChatComposer({ value, onChange, onSubmit, commands, agents, skills, placeholder, label, inputRef, onRun, compact }: {
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
@@ -63,6 +63,8 @@ export function ChatComposer({ value, onChange, onSubmit, commands, agents, skil
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** A command chosen from the menu that runs at once. */
   onRun: (c: ChatCommand) => void;
+  /** Phones: one line that grows with the message, no hint. */
+  compact?: boolean;
 }) {
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -71,6 +73,13 @@ export function ChatComposer({ value, onChange, onSubmit, commands, agents, skil
   const menu = useMemo(() => (dismissed === before ? null : suggestionsFor(before, commands, agents, skills)), [before, commands, agents, skills, dismissed]);
   const items = menu?.items ?? [];
   const index = Math.min(active, Math.max(items.length - 1, 0));
+  // Compact: grow with the text, up to about six lines, then scroll.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!compact || !el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [compact, value, inputRef]);
 
   const choose = (s: Suggestion) => {
     if (s.immediate) {
@@ -99,7 +108,7 @@ export function ChatComposer({ value, onChange, onSubmit, commands, agents, skil
           ))}
         </ul>
       ) : null}
-      <textarea ref={inputRef} rows={3} aria-label={label} placeholder={placeholder} value={value}
+      <textarea ref={inputRef} rows={compact ? 1 : 3} aria-label={label} placeholder={placeholder} value={value}
         aria-autocomplete="list" aria-expanded={items.length > 0}
         onChange={(e) => { onChange(e.target.value); setCaret(e.target.selectionStart); setActive(0); setDismissed(null); }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -122,12 +131,13 @@ export function ChatComposer({ value, onChange, onSubmit, commands, agents, skil
               return;
             }
           }
-          if (e.key === 'Enter' && !e.shiftKey) {
+          // On a phone, Return breaks the line as in any messaging app; the send button sends.
+          if (e.key === 'Enter' && !e.shiftKey && !compact) {
             e.preventDefault();
             onSubmit();
           }
         }} />
-      {!value ? <span className="chat-composer-hint muted" aria-hidden="true"><Icon name="shortcuts" size={12} /><kbd>/</kbd> commands · <kbd>@</kbd> bring in a teammate</span> : null}
+      {!value && !compact ? <span className="chat-composer-hint muted" aria-hidden="true"><Icon name="shortcuts" size={12} /><kbd>/</kbd> commands · <kbd>@</kbd> bring in a teammate</span> : null}
     </div>
   );
 }

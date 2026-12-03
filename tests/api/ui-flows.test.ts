@@ -104,7 +104,8 @@ describe.skipIf(!ready)('web console flows', () => {
     await page.goto(origin);
     await page.getByLabel('Token').fill(services.governance.tokens.issueOwnerToken('ui-flows-browser'));
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('heading', { name: 'Flow Test Co', level: 1 }).waitFor();
+    await page.waitForURL(/\/o\/[^/]+\/agents/);
+    await page.locator('#content h1').first().waitFor();
   }, 90_000);
 
   afterAll(async () => {
@@ -136,7 +137,7 @@ describe.skipIf(!ready)('web console flows', () => {
     const first = await services.browser.createTakeover({ orgId, agentId: agent.id, runId, issueId: null, reason: 'Login wall on the analytics dashboard' });
 
     // No messaging gateway exists: the console itself must offer the way in, with a link of its own.
-    await page.goto(`${origin}/o/${slug}`);
+    await page.goto(`${origin}/o/${slug}/today`);
     await page.getByText('needs you in its browser: Login wall on the analytics dashboard').waitFor();
     await page.getByRole('button', { name: 'Take over', exact: true }).click();
     await page.waitForURL(/\/takeover\//);
@@ -172,7 +173,7 @@ describe.skipIf(!ready)('web console flows', () => {
     expect(state).toContain('clicks:1');
     await services.browser.endRun(runId);
 
-    await page.goto(`${origin}/o/${slug}`);
+    await page.goto(`${origin}/o/${slug}/today`);
     await page.getByRole('heading', { name: 'Needs you' }).waitFor();
     expect(await page.getByRole('button', { name: 'Take over', exact: true }).count()).toBe(0);
     clean('the takeover');
@@ -247,7 +248,7 @@ describe.skipIf(!ready)('web console flows', () => {
   }, 60_000);
 
   it('says why Run now started nothing, and engages and releases the kill switch', async () => {
-    await page.goto(`${origin}/o/${slug}/agents/${agent.slug}`);
+    await page.goto(`${origin}/o/${slug}/agents/${agent.slug}/config`);
     await page.getByRole('button', { name: 'Run now' }).click();
     expect(await toast(/No run started/)).toMatch(/No run started for Ada Tester: no work/);
     expect(services.runtime.listRuns(orgId, { agentId: agent.id })).toEqual([]);
@@ -300,7 +301,7 @@ describe.skipIf(!ready)('web console flows', () => {
   }, 60_000);
 
   it('gets live updates back after the daemon restarts, without a reload', async () => {
-    await page.goto(`${origin}/o/${slug}`);
+    await page.goto(`${origin}/o/${slug}/today`);
     await page.getByRole('heading', { name: 'Goals' }).waitFor();
     await page.evaluate(() => {
       (window as unknown as { marker?: string }).marker = 'same document';
