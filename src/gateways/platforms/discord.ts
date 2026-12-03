@@ -4,12 +4,21 @@ import { errorMessage } from '../../shared/errors.js';
 import { COMMAND_NAMES } from '../commands.js';
 import type { ActionOutcome, AdapterContext, GatewayAdapter, OutboundMessage, WebhookRequest, WebhookResponse, WebhookRoute } from '../types.js';
 import { asRecord, asString, httpJson, trimBaseUrl } from '../util.js';
+import { startDiscordGateway } from './discord-gateway.js';
 
 const discordConfig = z.looseObject({
   apiBaseUrl: z.string().url().optional(),
-  /** The application's Ed25519 public key (hex) from the developer portal. Not a secret. */
-  publicKey: z.string().regex(/^[0-9a-fA-F]{64}$/, 'publicKey must be 64 hex characters'),
-  /** When set, the slash commands are registered on start. */
+  /**
+   * Connect to the Discord Gateway (default). This is how plain messages,
+   * replies and @mentions arrive; slash commands and buttons come over it too
+   * unless an Interactions Endpoint URL is set in the Developer Portal.
+   */
+  gateway: z.boolean().default(true),
+  /** In server channels, only answer messages that @mention the bot (DMs always get through). */
+  requireMention: z.boolean().default(false),
+  /** The application's Ed25519 public key (hex). Only needed for an HTTP Interactions Endpoint URL. Not a secret. */
+  publicKey: z.string().regex(/^[0-9a-fA-F]{64}$/, 'publicKey must be 64 hex characters').optional(),
+  /** Where slash commands are registered. Learned from the bot when absent. */
   applicationId: z.string().regex(/^\d{5,25}$/).optional(),
   /** How long a button press may hold the HTTP response before deferring (Discord allows 3 s). */
   interactionWaitMs: z.number().int().min(10).max(2_800).default(2_000),
@@ -77,15 +86,21 @@ function commandText(data: Record<string, unknown>): string | null {
   return `/${name} ${values.join(' ')}`.trim();
 }
 
+/** Message types a person writes: a normal message and a reply. */
+const USER_MESSAGE_TYPES = new Set([0, 19]);
+
 /**
- * Discord: REST out (messages with button components), interactions endpoint
- * in (Ed25519-verified; PING, slash commands and button presses).
+ * Discord: REST out (messages with button components). In through the
+ * Gateway WebSocket (plain messages, @mentions, slash commands and button
+ * presses) and/or a signed HTTP interactions endpoint.
  */
 export function createDiscordAdapter(ctx: AdapterContext): GatewayAdapter {
   const abort = new AbortController();
   let base = 'https://discord.com/api/v10';
   let publicKey = '';
   let waitMs = 2_000;
+  let requireMention = false;
+  let botUserId: string | null = null;
 
   async function rest(method: string, path: string, body?: unknown): Promise<unknown> {
     const token = ctx.credentials.token;
@@ -108,14 +123,53 @@ export function createDiscordAdapter(ctx: AdapterContext): GatewayAdapter {
 
   async function handleWebhook(route: WebhookRoute, req: WebhookRequest): Promise<WebhookResponse> {
     if (route !== 'interactions') return { status: 404, body: { error: 'not_found' } };
-    if (!verifyDiscordSignature(publicKey, req)) return { status: 401, body: { error: 'invalid request signature' } };
+    if (!publicKey || !verifyDiscordSignature(publicKey, req)) return { status: 401, body: { error: 'invalid request signature' } };
     let body: Record<string, unknown>;
     try {
       body = asRecord(JSON.parse(req.rawBody.toString('utf8')));
     } catch {
       return { status: 400, body: { error: 'invalid_json' } };
     }
+    return onInteraction(body);
+  }
 
+  /** Interactions that arrive over the Gateway are answered with a callback instead of an HTTP response. */
+  async function onGatewayInteraction(body: Record<string, unknown>): Promise<void> {
+    const id = asString(body.id);
+    const token = asString(body.token);
+    if (!id || !token) return;
+    const res = await onInteraction(body);
+    if (res.status !== 200 || !res.body || typeof res.body !== 'object') return;
+    await rest('POST', `/interactions/${encodeURIComponent(id)}/${encodeURIComponent(token)}/callback`, res.body);
+  }
+
+  /** A message someone wrote: DMs always, server channels when allow-listed or when the bot is @mentioned. */
+  function onMessage(m: Record<string, unknown>): void {
+    const author = asRecord(m.author);
+    const userId = asString(author.id);
+    const chatId = asString(m.channel_id);
+    const raw = asString(m.content);
+    if (!userId || !chatId || !raw || author.bot === true || userId === botUserId) return;
+    if (typeof m.type === 'number' && !USER_MESSAGE_TYPES.has(m.type)) return;
+    const isGroup = m.guild_id !== undefined && m.guild_id !== null;
+    const mentionRe = botUserId ? new RegExp(`<@!?${botUserId}>`, 'g') : null;
+    const mentioned = !!botUserId && (
+      (Array.isArray(m.mentions) && m.mentions.some((u) => asString(asRecord(u).id) === botUserId))
+      || (mentionRe?.test(raw) ?? false)
+      || asString(asRecord(asRecord(m.referenced_message).author).id) === botUserId
+    );
+    if (isGroup && !mentioned) {
+      // Elsewhere in a server the bot stays quiet: no refusals for every message it can see.
+      const allowed = ctx.config().allowedChatIds.includes(chatId);
+      if (!allowed || requireMention) return;
+    }
+    const text = (mentionRe ? raw.replace(mentionRe, ' ') : raw).replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    void rest('POST', `/channels/${encodeURIComponent(chatId)}/typing`).catch(() => {});
+    void ctx.emit({ chatId, userId, text, isGroup }).catch((err) => ctx.log.warn({ gatewayId: ctx.gatewayId, err: errorMessage(err) }, 'discord message handling failed'));
+  }
+
+  async function onInteraction(body: Record<string, unknown>): Promise<WebhookResponse> {
     if (body.type === 1) return { status: 200, body: { type: 1 } }; // PING → PONG
 
     const chatId = asString(body.channel_id) ?? asString(asRecord(body.channel).id);
@@ -179,10 +233,33 @@ export function createDiscordAdapter(ctx: AdapterContext): GatewayAdapter {
     async start() {
       const cfg = discordConfig.parse(ctx.config());
       base = trimBaseUrl(cfg.apiBaseUrl ?? base);
-      publicKey = cfg.publicKey;
+      publicKey = cfg.publicKey ?? '';
       waitMs = cfg.interactionWaitMs;
-      await rest('GET', '/users/@me');
-      if (cfg.applicationId) await rest('PUT', `/applications/${cfg.applicationId}/commands`, commandDefinitions());
+      requireMention = cfg.requireMention;
+      if (!cfg.gateway && !publicKey) throw new Error('discord needs the gateway connection or a publicKey for an interactions endpoint');
+      const me = asRecord(await rest('GET', '/users/@me'));
+      botUserId = asString(me.id);
+      let applicationId = cfg.applicationId ?? null;
+      if (cfg.gateway) {
+        const token = ctx.credentials.token!;
+        const ready = await startDiscordGateway({
+          token,
+          url: async () => asString(asRecord(await rest('GET', '/gateway/bot')).url) ?? '',
+          onDispatch: (type, data) => {
+            if (type === 'MESSAGE_CREATE') onMessage(data);
+            else if (type === 'INTERACTION_CREATE') void onGatewayInteraction(data).catch((err) => ctx.log.warn({ gatewayId: ctx.gatewayId, err: errorMessage(err) }, 'discord interaction handling failed'));
+          },
+          health: ctx.health,
+          signal: abort.signal,
+        });
+        botUserId = ready.botUserId ?? botUserId;
+        applicationId ??= ready.applicationId;
+        if (!ready.messageContent) {
+          ctx.log.warn({ gatewayId: ctx.gatewayId }, 'discord refused the Message Content intent: only DMs and @mentions carry text until it is turned on');
+        }
+      }
+      applicationId ??= asString(asRecord(await rest('GET', '/oauth2/applications/@me').catch(() => ({}))).id);
+      if (applicationId) await rest('PUT', `/applications/${applicationId}/commands`, commandDefinitions());
     },
 
     async stop() {

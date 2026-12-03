@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Services } from '../daemon/container.js';
 import type { SecretStore } from '../contracts/kernel.js';
 import type { Gateway } from '../contracts/rows.js';
@@ -56,10 +57,14 @@ function fingerprint(gateway: Gateway): string {
   return stableStringify({ kind: gateway.kind, authRef: gateway.authRef, config });
 }
 
+/** A digest of the resolved credentials, so a replaced token restarts the adapter. The values themselves are never kept. */
+const credentialDigest = (credentials: Record<string, string>): string => createHash('sha256').update(stableStringify(credentials)).digest('hex');
+
 interface Running {
   adapter: GatewayAdapter;
   kind: GatewayKind;
   fingerprint: string;
+  credentials: string;
 }
 
 export interface GatewayStatus {
@@ -125,6 +130,9 @@ export class GatewayManager {
     for (const [id, r] of [...this.running.entries()]) {
       const row = wanted.get(id);
       if (!row || fingerprint(row) !== r.fingerprint) await this.stopOne(id);
+      // Secrets live outside the row: on an explicit reload (an edit through the API), also
+      // restart an adapter whose token was replaced under the same secret name.
+      else if (force && credentialDigest(await resolveCredentials(this.services.kernel.secrets, row, parseGatewayConfig(row.config)).catch(() => ({}))) !== r.credentials) await this.stopOne(id);
     }
     for (const id of [...this.failed.keys()]) if (!wanted.has(id)) this.failed.delete(id);
 
@@ -164,7 +172,7 @@ export class GatewayManager {
       if (!factory) throw new Error(`unsupported gateway kind: ${row.kind}`);
       adapter = factory(ctx);
       await adapter.start();
-      this.running.set(row.id, { adapter, kind: row.kind, fingerprint: fp });
+      this.running.set(row.id, { adapter, kind: row.kind, fingerprint: fp, credentials: credentialDigest(credentials) });
       this.failed.delete(row.id);
       this.health.set(row.id, null);
       this.store.setStatus(row.id, 'active', null);

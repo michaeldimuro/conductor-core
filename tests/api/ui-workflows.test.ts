@@ -243,7 +243,12 @@ describe.skipIf(!ready)('owner workflows on a phone', () => {
     await page.getByRole('link', { name: 'Settings' }).tap();
     await page.getByRole('link', { name: /Messaging/ }).tap();
     await page.getByRole('button', { name: 'Add gateway' }).tap();
-    await page.getByRole('dialog').getByRole('button', { name: 'Add gateway' }).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Set up Telegram' }).tap();
+    await page.getByRole('dialog').getByRole('button', { name: "I've done this" }).tap();
+    await page.getByRole('dialog').getByLabel('Bot token').waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.getByRole('dialog').getByRole('button', { name: 'Back' }).tap();
+    await page.getByRole('dialog').getByRole('button', { name: 'Back' }).tap();
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).tap();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     clean('settings');

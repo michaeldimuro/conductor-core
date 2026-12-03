@@ -1,185 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Button, Chip, ConfirmButton, Empty, Field, FormShell, JsonField, Load, Modal, Panel, Segmented, Status, TagInput } from '../../components/ui.js';
-import { api } from '../../lib/api.js';
-import type { CreateWebhookRequest, Gateway, GatewayDto, GatewayStatusDto, WebhookDto, WebhookSource } from '../../lib/api.js';
+import { useState } from 'react';
+import { Button, Chip, ConfirmButton, Empty, Field, FormShell, Load, Modal, Panel, Segmented, Status, TagInput } from '../../components/ui.js';
 import { humanize } from '../../lib/format.js';
+import { api } from '../../lib/api.js';
+import type { CreateWebhookRequest, Gateway, WebhookDto, WebhookSource } from '../../lib/api.js';
 import { k, useDirectory, useOrg } from '../../lib/org.js';
 import { useAction, useQuery } from '../../lib/query.js';
 import { toast } from '../../lib/toast.js';
-import { CONFIG_TEMPLATES, CREDENTIALS, GatewayGuide } from './gateway-guides.js';
-
-const GATEWAY_KINDS = ['telegram', 'slack', 'discord', 'imessage', 'email'] as const;
-const NOTIFY_KINDS = ['approval', 'review', 'digest', 'budget', 'takeover'];
-/** Config keys the form edits directly; everything else stays in the advanced JSON. */
-const FORM_KEYS = ['allowedChatIds', 'allowedUserIds', 'notify'];
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-
-function GatewayForm({ onClose, gateway }: { onClose: () => void; gateway?: Gateway }) {
-  const { org, base } = useOrg();
-  const doctor = useQuery('doctor', () => api.doctor());
-  const cfg = gateway?.config ?? {};
-  const [kind, setKind] = useState<Gateway['kind']>(gateway?.kind ?? 'telegram');
-  const [name, setName] = useState(gateway?.name ?? '');
-  const [allOrgs, setAllOrgs] = useState(gateway ? gateway.orgId === null : false);
-  const [chats, setChats] = useState(strings(cfg.allowedChatIds));
-  const [users, setUsers] = useState(strings(cfg.allowedUserIds));
-  const [notify, setNotify] = useState(strings(cfg.notify));
-  const [extra, setExtra] = useState<Record<string, unknown>>(Object.fromEntries(Object.entries(cfg).filter(([key]) => !FORM_KEYS.includes(key))));
-  const [authRef, setAuthRef] = useState(gateway?.authRef ?? '');
-  const [token, setToken] = useState('');
-  // The advanced JSON keeps its own text; bumping this remounts it after a template is inserted.
-  const [extraKey, setExtraKey] = useState(0);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const template = CONFIG_TEMPLATES[kind];
-  const insertTemplate = template ? () => {
-    setExtra((cur) => ({ ...template, ...cur }));
-    setExtraKey((n) => n + 1);
-    setAdvancedOpen(true);
-  } : null;
-  const credential = CREDENTIALS[kind];
-  const showCredentials = !credential.none || !!gateway?.authRef;
-  const defaultRef = `${allOrgs ? 'conductor' : `org/${org.slug}`}/gateway/${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || kind}`;
-  const save = useAction(async () => {
-    const ref = authRef.trim() || (token ? defaultRef : '');
-    if (token && ref) await api.putSecret(ref, token);
-    const config = { ...extra, allowedChatIds: chats, allowedUserIds: users, ...(notify.length ? { notify } : {}) };
-    const input = { name: name.trim(), orgId: allOrgs ? null : org.id, config, authRef: ref || null };
-    if (gateway) await api.updateGateway(gateway.id, input);
-    else await api.createGateway({ ...input, kind });
-    onClose();
-  }, { invalidate: ['gateways', 'secret/'], success: gateway ? 'Gateway saved' : 'Gateway added' });
-  return (
-    <FormShell onSubmit={() => void save.run()} onCancel={onClose} busy={save.busy} error={save.error} submitLabel={gateway ? 'Save gateway' : 'Add gateway'}>
-      <div className="form-grid">
-        <Field label="Platform">
-          <select value={kind} disabled={!!gateway} onChange={(e) => setKind(e.target.value as Gateway['kind'])}>{GATEWAY_KINDS.map((x) => <option key={x} value={x}>{x === 'imessage' ? 'iMessage' : humanize(x)}</option>)}</select>
-        </Field>
-        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} placeholder={`My ${kind === 'imessage' ? 'iMessage' : humanize(kind)}`} /></Field>
-        <Field label="Serves">
-          <Segmented label="Gateway scope" value={allOrgs ? 'all' : 'org'} onChange={(v) => setAllOrgs(v === 'all')} options={[{ value: 'org', label: org.name }, { value: 'all', label: 'Every organization' }]} />
-        </Field>
-      </div>
-      <GatewayGuide
-        kind={kind}
-        open={!gateway}
-        publicUrl={doctor.data?.publicUrlConfigured ? doctor.data.publicUrl : null}
-        gatewayId={gateway?.id ?? null}
-        settingsBase={`${base}/settings`}
-        onUseTemplate={insertTemplate}
-      />
-      <fieldset>
-        <legend>Who may talk to it</legend>
-        <p className="muted">Only allow-listed chats and users can chat with agents or approve actions. Everyone else is ignored.</p>
-        <div className="form-grid">
-          <Field label="Allowed chat ids"><TagInput label="Allowed chat ids" value={chats} onChange={setChats} placeholder="Paste a chat id and press Enter" /></Field>
-          <Field label="Allowed user ids"><TagInput label="Allowed user ids" value={users} onChange={setUsers} placeholder="Paste a user id and press Enter" /></Field>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>What it delivers</legend>
-        <div className="row">
-          {NOTIFY_KINDS.map((n) => (
-            <label key={n} className="check"><input type="checkbox" checked={notify.length === 0 || notify.includes(n)} onChange={(e) => {
-              const base = notify.length === 0 ? NOTIFY_KINDS : notify;
-              const next = e.target.checked ? [...new Set([...base, n])] : base.filter((x) => x !== n);
-              setNotify(next.length === NOTIFY_KINDS.length ? [] : next);
-            }} /><span>{humanize(n)}</span></label>
-          ))}
-        </div>
-      </fieldset>
-      {showCredentials ? <fieldset>
-        <legend>Credentials</legend>
-        <div className="form-grid">
-          <Field label="Secret name" hint={`Left empty, a new token is stored as ${defaultRef}.`}><input value={authRef} onChange={(e) => setAuthRef(e.target.value)} autoCapitalize="none" spellCheck={false} placeholder={defaultRef} /></Field>
-          <Field label={gateway?.authRef ? `Replace the ${credential.label.toLowerCase()}` : credential.label} hint={credential.hint}>
-            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={credential.placeholder} />
-          </Field>
-        </div>
-      </fieldset> : null}
-      <details open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
-        <summary>Advanced platform settings (JSON)</summary>
-        <JsonField key={extraKey} label="Other non-secret config" value={extra} onChange={setExtra} rows={template ? 10 : 6} hint='Platform-specific sections such as "smtp" and "imap" for email, "publicKey" for Discord, or "secretRefs" naming extra secrets.' />
-      </details>
-    </FormShell>
-  );
-}
-
-const PAIRING_TTL_MS = 10 * 60_000;
-/** What the daemon reports for a gateway right now: `active` means its listener is running. */
-const LIVE: Record<string, { tone: 'go' | 'warn' | 'stop' | 'idle'; label: string }> = {
-  active: { tone: 'go', label: 'Connected' }, stopped: { tone: 'warn', label: 'Not connected' }, error: { tone: 'stop', label: 'Error' }, disabled: { tone: 'idle', label: 'Disabled' },
-};
-const liveLabel = (status: string) => LIVE[status] ?? { tone: 'idle' as const, label: humanize(status) };
-/** Whether a pairing code is waiting on the daemon, and until when. The code's hash itself never leaves the daemon. */
-const pairingOf = (g: Gateway): { pending: boolean; expiresAt: number | null } => {
-  const dto = g as Gateway & Partial<Pick<GatewayDto, 'pairingPending' | 'pairingExpiresAt'>>;
-  return { pending: dto.pairingPending ?? typeof g.config.pairingCodeHash === 'string', expiresAt: dto.pairingExpiresAt ?? null };
-};
-
-/**
- * Pairing: mint a one-time code, show it, and watch the gateway's allow-list
- * until the chat that sent `/pair <code>` appears in it.
- */
-function PairGateway({ gateway, live, onClose }: { gateway: Gateway; live: GatewayStatusDto | undefined; onClose: () => void }) {
-  const [code, setCode] = useState<string | null>(null);
-  const [mintedAt, setMintedAt] = useState(0);
-  const [before, setBefore] = useState(0);
-  const [now, setNow] = useState(Date.now());
-  const allowed = strings(gateway.config.allowedChatIds).length;
-  const mint = useAction(async () => {
-    const r = await api.gatewayPairingCode(gateway.id);
-    setBefore(allowed);
-    setSawPending(false);
-    setCode(r.code);
-    setMintedAt(Date.now());
-  });
-  useEffect(() => {
-    void mint.run();
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-    // Mint once when the dialog opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // The daemon drops the pending code once it is redeemed (or guessed wrong too often).
-  const { pending: pendingOnServer, expiresAt } = pairingOf(gateway);
-  // Count down to the daemon's own expiry once the poll has it; never show more than the full ten minutes.
-  const deadline = Math.min(pendingOnServer && expiresAt !== null && expiresAt > mintedAt ? expiresAt : Infinity, mintedAt + PAIRING_TTL_MS);
-  const left = Math.max(0, Math.ceil((deadline - Math.max(now, mintedAt)) / 1000));
-  const [sawPending, setSawPending] = useState(false);
-  useEffect(() => {
-    if (code !== null && pendingOnServer) setSawPending(true);
-  }, [code, pendingOnServer]);
-  const paired = code !== null && allowed > before;
-  const consumed = code !== null && sawPending && !pendingOnServer && !paired;
-  const notRunning = !live || live.status !== 'active';
-  return (
-    <div className="stack">
-      {notRunning ? <p className="note note-warn">This gateway {!live ? 'is not running' : live.status === 'error' ? 'has an error' : `is ${liveLabel(live.status).label.toLowerCase()}`}{live?.lastError ? `: ${live.lastError}` : ''}. It has to be connected before it can receive the code.</p> : null}
-      {paired ? (
-        <p className="note" role="status"><strong>Paired.</strong> That chat can now talk to your agents and receive approvals and takeover links.</p>
-      ) : code === null ? (
-        mint.error ? <p className="note note-stop">Could not create a pairing code. Close this dialog and try again.</p> : <p className="muted">Creating a pairing code</p>
-      ) : left === 0 ? (
-        <p className="note note-warn">This code has expired.</p>
-      ) : consumed ? (
-        <p className="note note-warn">This code is no longer valid. It was cancelled after too many wrong attempts. Create a new code to try again.</p>
-      ) : (
-        <>
-          <p>From the chat you want to connect, send this message to the {gateway.kind === 'imessage' ? 'iMessage address' : 'bot'}:</p>
-          <p className="pair-code" aria-label="Pairing command"><code>/pair {code}</code></p>
-          {gateway.kind === 'slack' ? <p className="muted">Slack reads a message that starts with <code>/</code> as one of its own commands: type a space before <code>/pair</code>.</p> : null}
-          {gateway.kind === 'discord' ? <p className="muted">In Discord, pick the <code>/pair</code> slash command and paste the code into it.</p> : null}
-          {gateway.kind === 'email' ? <p className="muted">Email it to the gateway&apos;s mailbox as the body of a message.</p> : null}
-          <p className="muted" aria-live="polite">Works once. Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}. Waiting for the message…</p>
-        </>
-      )}
-      <div className="form-actions">
-        {!paired && code !== null ? <Button icon="refresh" busy={mint.busy} onClick={() => void mint.run()}>New code</Button> : null}
-        <Button variant="primary" onClick={onClose}>{paired ? 'Done' : 'Close'}</Button>
-      </div>
-    </div>
-  );
-}
+import { GatewayEditForm } from './gateways/edit.js';
+import { PairGateway, liveLabel, strings } from './gateways/pair.js';
+import { platformLabel } from './gateways/platforms.js';
+import { GatewayWizard } from './gateways/wizard.js';
 
 export function Gateways() {
   const { org } = useOrg();
@@ -205,7 +35,7 @@ export function Gateways() {
                   <div className="connector-head">
                     <div className="grow">
                       <div className="row">
-                        <strong>{g.name}</strong><Chip>{g.kind === 'imessage' ? 'iMessage' : humanize(g.kind)}</Chip>
+                        <strong>{g.name}</strong><Chip>{platformLabel(g.kind)}</Chip>
                         {g.status === 'disabled' ? <Status value="disabled" /> : liveOf(g.id) ? <Chip tone={liveLabel(liveOf(g.id)!.status).tone}>{liveLabel(liveOf(g.id)!.status).label}</Chip> : <Chip tone="warn">{liveQ.loading ? 'Checking' : 'Not running'}</Chip>}
                         <Chip>{g.orgId ? org.name : 'Every organization'}</Chip>
                       </div>
@@ -226,7 +56,7 @@ export function Gateways() {
         </Load>
       </Panel>
       <Modal open={form !== null} onClose={() => setForm(null)} title={form?.gateway ? `Edit ${form.gateway.name}` : 'Add a messaging gateway'} wide>
-        {form ? <GatewayForm key={form.gateway?.id ?? 'new'} onClose={() => setForm(null)} gateway={form.gateway} /> : null}
+        {form?.gateway ? <GatewayEditForm key={form.gateway.id} gateway={form.gateway} onClose={() => setForm(null)} /> : form ? <GatewayWizard onClose={() => setForm(null)} /> : null}
       </Modal>
       <Modal open={pairingGateway !== undefined} onClose={() => setPairing(null)} title={pairingGateway ? `Pair a chat with ${pairingGateway.name}` : 'Pair a chat'}>
         {pairingGateway ? <PairGateway key={pairingGateway.id} gateway={pairingGateway} live={liveOf(pairingGateway.id)} onClose={() => setPairing(null)} /> : null}

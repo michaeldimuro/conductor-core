@@ -214,35 +214,49 @@ describe.skipIf(!ready)('web console flows', () => {
     }
   }, 90_000);
 
-  it('pairs a chat with a Telegram gateway created in settings', async () => {
+  it('sets up a Telegram gateway with the wizard and pairs a chat without leaving it', async () => {
     await page.goto(`${origin}/o/${slug}/settings/gateways`);
     await page.getByRole('button', { name: 'Add gateway' }).click();
-    // Each platform comes with its own step-by-step setup guide, open while adding.
-    await dialog().getByText('How to set up Telegram').waitFor();
-    await dialog().getByRole('link', { name: '@BotFather' }).waitFor();
-    await dialog().getByRole('combobox').selectOption('discord');
-    await dialog().getByText('How to set up Discord').waitFor();
-    await dialog().getByRole('button', { name: 'Insert the Discord template' }).click();
-    expect(await dialog().getByLabel('Other non-secret config').inputValue()).toContain('"publicKey"');
-    await dialog().getByRole('combobox').selectOption('imessage');
+    // Step 1: one card per platform. Each leads into its own setup.
+    await dialog().getByRole('button', { name: 'Set up Discord' }).click();
+    await dialog().getByText('Message Content Intent').first().waitFor();
+    await dialog().getByRole('button', { name: "I've done this" }).click();
+    await dialog().getByLabel('In server channels').first().waitFor();
+    expect(await dialog().getByLabel('Slack connection').count()).toBe(0);
+    await dialog().getByRole('button', { name: 'Back' }).click();
+    await dialog().getByRole('button', { name: 'Back' }).click();
+    await dialog().getByRole('button', { name: 'Set up iMessage' }).click();
     await dialog().getByText('Full Disk Access').first().waitFor();
+    await dialog().getByRole('button', { name: "I've done this" }).click();
     expect(await dialog().getByLabel('Bot token').count()).toBe(0);
-    await dialog().getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Add gateway' }).click();
-    await dialog().getByText('How to set up Telegram').waitFor();
+    // A missing field is caught before anything is saved.
+    await dialog().getByRole('button', { name: 'Connect' }).click();
+    await dialog().getByText('Enter the phone number or Apple ID you will text from.').waitFor();
+    expect(await client.listGateways()).toEqual([]);
+    await dialog().getByRole('button', { name: 'Back' }).click();
+    await dialog().getByRole('button', { name: 'Back' }).click();
+
+    await dialog().getByRole('button', { name: 'Set up Telegram' }).click();
+    await dialog().getByRole('link', { name: '@BotFather' }).waitFor();
+    await dialog().getByRole('button', { name: "I've done this" }).click();
     await dialog().getByLabel('Name', { exact: true }).fill('Owner Telegram');
-    await dialog().getByLabel('Bot token').fill(tg.token);
+    // A wrong token: the wizard says why it did not connect and goes back to fix it, without a second gateway.
+    await dialog().getByLabel('Bot token').fill('123:not-the-token');
     await dialog().locator('summary', { hasText: 'Advanced platform settings' }).click();
     await dialog().getByLabel('Other non-secret config').fill(JSON.stringify({ apiBaseUrl: tg.url }));
-    await dialog().getByRole('button', { name: 'Add gateway' }).click();
-    await toast(/Gateway added/);
+    await dialog().getByRole('button', { name: 'Connect' }).click();
+    await dialog().getByText('Telegram did not connect.').waitFor();
+    await dialog().getByRole('button', { name: 'Back to fix it' }).click();
+    await dialog().getByLabel('Bot token').fill(tg.token);
+    await dialog().getByRole('button', { name: 'Save and reconnect' }).click();
 
-    const row = page.locator('li.connector', { hasText: 'Owner Telegram' });
-    await row.getByText('Connected', { exact: true }).waitFor();
-    const [gateway] = await client.listGateways();
+    // Step 4: it comes up, and the pairing code is right there.
+    await dialog().getByText('Connected.').waitFor();
+    const all = await client.listGateways();
+    expect(all).toHaveLength(1);
+    const [gateway] = all;
+    expect(gateway).toMatchObject({ kind: 'telegram', name: 'Owner Telegram' });
     expect(gateways.status().find((s) => s.id === gateway!.id)?.status).toBe('active');
-
-    await row.getByRole('button', { name: 'Pair a chat' }).click();
     const command = (await dialog().getByLabel('Pairing command').textContent()) ?? '';
     expect(command).toMatch(/^\/pair [A-Z0-9]{6,}$/);
     // Ten minutes, counting down, and never more than the full ten.
@@ -255,8 +269,17 @@ describe.skipIf(!ready)('web console flows', () => {
     await dialog().getByText('Paired.').waitFor();
     expect(((await client.getGateway(gateway!.id)).config.allowedChatIds as unknown[]).map(String)).toEqual(['4242']);
     await dialog().getByRole('button', { name: 'Done' }).click();
+    const row = page.locator('li.connector', { hasText: 'Owner Telegram' });
     await row.getByText('1 allowed chats').waitFor();
     await row.getByText('Connected', { exact: true }).waitFor();
+
+    // Editing shows the same platform's fields; a blank token keeps the stored one.
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await dialog().getByText('Leave empty to keep the stored one.').waitFor();
+    await dialog().getByRole('button', { name: 'Save gateway' }).click();
+    await toast(/Gateway saved/);
+    await row.getByText('Connected', { exact: true }).waitFor();
+    expect(((await client.getGateway(gateway!.id)).config.allowedChatIds as unknown[]).map(String)).toEqual(['4242']);
     clean('gateway pairing');
   }, 60_000);
 

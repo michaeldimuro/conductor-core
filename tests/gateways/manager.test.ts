@@ -48,6 +48,22 @@ describe('gateways / lifecycle and notifications', () => {
       expect(good.contexts.has(disabled.id)).toBe(false);
     });
 
+    it('an explicit reload restarts an adapter whose token was replaced under the same secret name', async () => {
+      await f.k.secrets.set('gw-token', 'first-token');
+      const platform = createMemoryPlatform();
+      const row = insertGateway(f.k, { kind: 'telegram', authRef: 'gw-token', config: { allowedChatIds: ['c1'] } });
+      gw = await startGateways(f.services, { adapters: { telegram: platform.factory }, pollMs: 0 });
+      expect(platform.contexts.get(row.id)!.credentials.token).toBe('first-token');
+
+      await gw.reload();
+      expect(platform.stopped).toEqual([]);
+
+      await f.k.secrets.set('gw-token', 'second-token');
+      await gw.reload();
+      expect(platform.stopped).toEqual([row.id]);
+      expect(platform.contexts.get(row.id)!.credentials.token).toBe('second-token');
+    });
+
     it('reload() picks up added, disabled, re-enabled and reconfigured rows', async () => {
       const platform = createMemoryPlatform();
       const first = insertGateway(f.k, { kind: 'telegram', config: { allowedChatIds: ['c1'] } });

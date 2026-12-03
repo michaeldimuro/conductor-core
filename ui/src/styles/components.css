@@ -162,15 +162,30 @@ details[open] > summary { margin-bottom: 10px; }
 .diff-hunk { color: var(--info); }
 .skill-body { max-height: 52vh; }
 .steps { display: grid; gap: 12px; }
-.gateway-guide { padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-2); background: var(--panel); }
-.gateway-guide > summary { font-weight: 500; color: var(--ink); }
-.gateway-guide > .muted, .gateway-guide > .note { margin: 0 0 10px; }
-.guide-steps { list-style: decimal; padding-left: 22px; display: grid; gap: 8px; margin: 0; line-height: 1.5; }
+.wizard { display: grid; gap: 18px; }
+.wizard-subhead { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.wizard a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.wz-steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.wz-steps li { flex: 1 1 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 8px; border-top: 2px solid var(--line-soft); color: var(--ink-3); font-size: 12.5px; }
+.wz-steps li.is-done { border-top-color: var(--ink-3); color: var(--ink-2); }
+.wz-steps li.is-current { border-top-color: var(--accent); color: var(--ink); font-weight: 500; }
+.wz-dot { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font: 500 11px/1 var(--font-code); }
+.wz-steps li.is-current .wz-dot { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, var(--bg)); }
+.wz-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.platform-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.platform-card { display: grid; gap: 6px; align-content: start; text-align: left; padding: 14px 16px; background: var(--glass); border: 1px solid var(--line-soft); border-radius: var(--r-2); color: var(--ink-2); font: inherit; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.platform-card:hover, .platform-card:focus-visible { border-color: var(--line); background: var(--accent-wash); }
+.platform-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; color: var(--ink); }
+.platform-card-head strong { font-size: 15px; }
+.platform-card-text { line-height: 1.45; }
+.platform-card-needs { font-size: 12.5px; line-height: 1.4; }
+.guide-steps { list-style: decimal; padding-left: 22px; display: grid; gap: 10px; margin: 0; line-height: 1.55; }
 .guide-steps ::marker { color: var(--accent); font-family: var(--font-code); }
-.guide-steps .row { display: inline-flex; margin: 2px 0; max-width: 100%; }
-.guide-steps .btn { vertical-align: baseline; }
-.gateway-guide a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-.guide-alt { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line-soft); line-height: 1.6; }
+.guide-address { display: inline-flex; margin: 4px 0; max-width: 100%; }
+@media (max-width: 720px) {
+  .wz-label { display: none; }
+  .wz-steps li.is-current .wz-label { display: inline; }
+}
 .playbook-steps { list-style: decimal; padding-left: 22px; display: grid; gap: 3px; }
 .playbook-steps ::marker { color: var(--accent); font-family: var(--font-code); }
 

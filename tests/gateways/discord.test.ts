@@ -47,7 +47,7 @@ describe('gateways / discord', () => {
     seedAgent(f.k, acme.id, seedDept(f.k, acme.id).id, 'Ada');
     row = insertGateway(f.k, {
       kind: 'discord', orgId: acme.id, authRef: 'discord-bot',
-      config: { apiBaseUrl: discord.url, publicKey: keys.publicKeyHex, applicationId: APP_ID, allowedChatIds: [CHANNEL] },
+      config: { apiBaseUrl: discord.url, gateway: false, publicKey: keys.publicKeyHex, applicationId: APP_ID, allowedChatIds: [CHANNEL] },
     });
   });
   afterEach(async () => {
@@ -74,8 +74,9 @@ describe('gateways / discord', () => {
     expect(garbage.statusCode).toBe(401);
   });
 
-  it('registers slash commands on start and requires a public key', async () => {
-    const noKey = insertGateway(f.k, { kind: 'discord', authRef: 'discord-bot', config: { apiBaseUrl: discord.url } });
+  it('registers slash commands on start and, without the Gateway, requires a public key', async () => {
+    // Without the Gateway connection, the HTTP endpoint is the only way in, and it needs the key.
+    const noKey = insertGateway(f.k, { kind: 'discord', authRef: 'discord-bot', config: { apiBaseUrl: discord.url, gateway: false } });
     const g = await start();
     expect(g.status().find((s) => s.id === row.id)).toMatchObject({ status: 'active' });
     expect(g.status().find((s) => s.id === noKey.id)).toMatchObject({ status: 'error' });

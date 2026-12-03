@@ -138,19 +138,24 @@ export function slackSignature(signingSecret: string, timestampSec: number, rawB
 
 export interface DiscordMock extends MockHttp {
   of(method: string, pathPattern: RegExp): Array<Record<string, unknown>>;
+  /** Where `GET /gateway/bot` points the bot. */
+  setGatewayUrl(url: string): void;
 }
 
 export async function startDiscordMock(botToken: string): Promise<DiscordMock> {
   let id = 5000;
+  let gatewayUrl = '';
   const mock = await startHttp((call) => {
     if (call.auth !== `Bot ${botToken}`) return { status: 401, json: { message: '401: Unauthorized', code: 0 } };
     if (call.method === 'GET' && call.path === '/users/@me') return { json: { id: '42', username: 'conductor', bot: true } };
+    if (call.method === 'GET' && call.path === '/gateway/bot') return { json: gatewayUrl ? { url: gatewayUrl, shards: 1 } : {} };
     if (call.method === 'POST' && /^\/channels\/[^/]+\/messages$/.test(call.path)) return { json: { id: String(id++) } };
     if (call.method === 'PUT') return { json: [] };
     return { json: {} };
   });
   return Object.assign(mock, {
     of: (method: string, pathPattern: RegExp) => mock.calls.filter((c) => c.method === method && pathPattern.test(c.path)).map((c) => c.body),
+    setGatewayUrl: (url: string) => { gatewayUrl = url; },
   });
 }
 
