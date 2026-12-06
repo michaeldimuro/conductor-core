@@ -119,6 +119,7 @@ export async function startSite(): Promise<TestSite> {
           fetch('/missing.json').catch(() => {});
           setTimeout(() => { throw new Error('boom later'); }, 0);
         </script>`));
+        case 'GET /tall': return html(res, page('Tall', `<h1>Top</h1><div style="height:3000px"></div><h2 id="figure">Figure</h2><div style="height:2000px"></div>`));
         case 'GET /brand': return html(res, page('Brand', `<style>
           :root { --bg: #08061a; --cyan: #22d3ee; --f-display: "Brandface", system-ui, sans-serif; --gap: 12px; }
           body { background: var(--bg); } h1 { font-family: var(--f-display); color: #eef3fb; }

@@ -112,6 +112,18 @@ describe('conductor-browser media and devtools tools', () => {
     expect(statSync(join(ctx.workspacePath, 'left-open.webm')).size).toBeGreaterThan(0);
   }, T);
 
+  it('scrolls to an element, by pixels and to the top, smoothly', async () => {
+    const ctx = h.ctx(ada, 'run_scroll');
+    await h.call(ctx, 'navigate', { url: site.url('/tall') });
+    const toFigure = json(await h.call(ctx, 'scroll', { selector: '#figure' }));
+    expect(toFigure.scrollY).toBeGreaterThan(2500);
+    expect(text(await h.call(ctx, 'evaluate', { script: 'Math.abs(document.querySelector("#figure").getBoundingClientRect().top - innerHeight / 2) < 60' }))).toContain('true');
+    const down = json(await h.call(ctx, 'scroll', { by: 400, smooth: false }));
+    expect(down.scrollY).toBe(Number(toFigure.scrollY) + 400);
+    expect(json(await h.call(ctx, 'scroll', { to: 'top' })).scrollY).toBe(0);
+    expect((await h.call(ctx, 'scroll', {})).isError).toBe(true);
+  }, T);
+
   it('devtools brand reads the colours, fonts, primary button and logo a page really uses', async () => {
     const ctx = h.ctx(ada, 'run_brand');
     await h.call(ctx, 'navigate', { url: site.url('/brand') });

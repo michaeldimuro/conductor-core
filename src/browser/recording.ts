@@ -66,7 +66,14 @@ async function recordStart(c: Call, args: unknown): Promise<ToolResult> {
     if (resized) await c.page.setViewportSize(viewport).catch(() => {});
     throw e;
   }
-  if (a.annotate) await c.page.screencast.showActions({ cursor: 'pointer', duration: 700, position: 'top-right' }).catch(() => {});
+  // Pointer and a soft highlight on the clicked element, but no action title: it would print internal locators
+  // ("Click locator('aria-ref=…')") into the video.
+  if (a.annotate) {
+    await c.page.screencast.showActions({
+      cursor: 'pointer', duration: 700,
+      style: { highlight: 'outline: 3px solid rgba(255, 255, 255, .85); border-radius: 8px; background: rgba(255, 255, 255, .08)', title: 'display: none' },
+    }).catch(() => {});
+  }
   c.rb.recording = { page: c.page, file, raw, size, layout, startedAt: now, chapters: 0, restoreViewport: resized ? viewport : null };
   c.env.kernel.audit.record({
     orgId: c.ctx.orgId, actor: { kind: 'agent', id: c.ctx.agentId, runId: c.ctx.runId }, action: 'browser.recording_started', entityKind: 'browser_profile',

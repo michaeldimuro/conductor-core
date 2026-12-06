@@ -21,6 +21,13 @@ export const schemas = {
     button: z.enum(['left', 'right', 'middle']).default('left'),
     doubleClick: z.boolean().default(false),
   }),
+  scroll: z.strictObject({
+    ...target,
+    by: z.number().int().min(-20_000).max(20_000).optional().describe('Scroll the page by this many CSS pixels (negative scrolls up). Ignored when an element is given.'),
+    to: z.enum(['top', 'bottom']).optional().describe('Scroll the page to its top or bottom. Ignored when an element is given.'),
+    block: z.enum(['start', 'center', 'end']).default('center').describe('With an element: where it lands in the viewport.'),
+    smooth: z.boolean().default(true).describe('Animate the scroll like a person would (for recordings); false jumps instantly.'),
+  }).refine((a) => a.ref !== undefined || a.selector !== undefined || a.by !== undefined || a.to !== undefined, { message: 'give an element (ref or selector), `by` or `to`' }),
   type: z.strictObject({
     ...target,
     text: z.string().max(20_000),
@@ -116,6 +123,7 @@ const TARGET_NOTE = ' Identify the element with `ref` (from snapshot) or `select
 const META: Record<ToolName, { risk: ToolRisk; description: string }> = {
   navigate: { risk: 'external_read', description: 'Open a URL in the active tab. Blocked when the host is not on the profile\'s domain allowlist.' },
   snapshot: { risk: 'external_read', description: 'Accessibility tree of the active tab with stable element refs ([ref=e12]) that the other tools accept. Take a new snapshot after the page changes.' },
+  scroll: { risk: 'external_read', description: `Scroll the page: bring an element into view (ref or selector), or scroll by pixels or to the top/bottom. Smooth by default, so walkthrough recordings show the movement.` },
   click: { risk: 'external_write', description: `Click an element.${TARGET_NOTE} Submits / purchases / sends on sensitive domains need board approval first.` },
   type: { risk: 'external_write', description: `Type text into an input.${TARGET_NOTE} Never type passwords: use fill_secret.` },
   select: { risk: 'external_write', description: `Choose option(s) in a <select>.${TARGET_NOTE}` },

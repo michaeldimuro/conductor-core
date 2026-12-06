@@ -26,6 +26,10 @@ Convert a recording or WebM render to MP4:
 Trim (re-encode, so the cut is frame-accurate):
 `ffmpeg -ss 00:00:02.5 -to 00:00:14 -i in.mp4 -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac out.mp4`
 
+Tighten a screen recording: the raw take includes the agent's pauses between steps. Map the beats from a contact sheet (`ffmpeg -i in.webm -vf fps=1,scale=270:-2,tile=10x1 sheet.png`: one frame per second, left to right), then keep only the beat ranges and join them in one pass:
+`ffmpeg -i in.webm -vf "select='between(t,3,6)+between(t,19,24)+between(t,36,39)',setpts=N/FRAME_RATE/TB" -an -c:v libx264 -crf 18 -pix_fmt yuv420p tight.mp4`
+Check that the final cut still contains every beat the brief asked for.
+
 Join segments (list file lines: `file 'a.mp4'`):
 `ffmpeg -f concat -safe 0 -i list.txt -c copy joined.mp4` (re-encode instead if the codecs differ)
 Only join segments with the **same dimensions, aspect ratio and fps**. Check each with ffprobe first. A 9:16 title card followed by 16:9 footage is a broken video, even if the footage is padded to fit.

@@ -64,6 +64,28 @@ const handlers: Record<Exclude<ToolName, 'request_human' | 'restart' | 'render_v
     return afterAction(c, { clicked: true });
   },
 
+  async scroll(c, args) {
+    const a = parseArgs('scroll', args);
+    const behavior = a.smooth ? 'smooth' : 'instant';
+    if (a.ref !== undefined || a.selector !== undefined) {
+      await locate(c.page, a).evaluate((el: unknown, o) => (el as { scrollIntoView(opts: object): void }).scrollIntoView(o), { behavior, block: a.block });
+    } else {
+      await c.page.evaluate(`((o) => {
+        const top = o.to === 'top' ? 0 : o.to === 'bottom' ? document.documentElement.scrollHeight : window.scrollY + (o.by || 0);
+        window.scrollTo({ top, behavior: o.behavior });
+      })(${JSON.stringify({ to: a.to ?? null, by: a.by ?? 0, behavior })})`);
+    }
+    // Wait for a smooth scroll to come to rest (scrollY stable), at most 3 s.
+    let last = -1;
+    for (let i = 0; i < 30; i++) {
+      const y = Number(await c.page.evaluate('window.scrollY'));
+      if (y === last) break;
+      last = y;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return afterAction(c, { scrolled: true, scrollY: Math.round(last) });
+  },
+
   async type(c, args) {
     const a = parseArgs('type', args);
     const loc = locate(c.page, a);

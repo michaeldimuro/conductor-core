@@ -210,7 +210,7 @@ describe('browser units', () => {
   it('exposes accurate tool definitions and hides evaluate below autonomy 2', () => {
     const defs = toolDefs(2);
     expect(defs.map((d) => d.name)).toEqual([
-      'navigate', 'snapshot', 'click', 'type', 'select', 'screenshot', 'extract', 'download', 'upload', 'tabs', 'evaluate', 'fill_secret',
+      'navigate', 'snapshot', 'click', 'scroll', 'type', 'select', 'screenshot', 'extract', 'download', 'upload', 'tabs', 'evaluate', 'fill_secret',
       'record_start', 'record_chapter', 'record_stop', 'devtools', 'render_video', 'restart', 'request_human',
     ]);
     const risk = Object.fromEntries(defs.map((d) => [d.name, d.risk]));
