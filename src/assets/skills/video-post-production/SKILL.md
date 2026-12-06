@@ -1,6 +1,6 @@
 ---
 name: video-post-production
-description: Finish videos with ffmpeg and ffprobe when they are installed on this machine. Convert WebM recordings and renders to MP4, trim, join, crop and pad into platform aspect ratios, burn in or attach captions, add music or voice-over, normalise loudness, grab thumbnails and compress. Use after browser-video-capture or motion-graphics, or for any edit of existing footage. Never use ffmpeg to capture the screen.
+description: Finish videos with ffmpeg and ffprobe when they are installed on this machine. Convert WebM recordings and renders to MP4, trim, join same-format segments, burn in or attach captions, add music or voice-over, normalise loudness, grab thumbnails and compress. Use after browser-video-capture or motion-graphics, or for any edit of existing footage. Never use ffmpeg to capture the screen.
 ---
 
 ## First: is ffmpeg available?
@@ -26,15 +26,11 @@ Convert a recording or WebM render to MP4:
 Trim (re-encode, so the cut is frame-accurate):
 `ffmpeg -ss 00:00:02.5 -to 00:00:14 -i in.mp4 -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac out.mp4`
 
-Join segments that share size and fps (list file lines: `file 'a.mp4'`):
+Join segments (list file lines: `file 'a.mp4'`):
 `ffmpeg -f concat -safe 0 -i list.txt -c copy joined.mp4` (re-encode instead if the codecs differ)
+Only join segments with the **same dimensions, aspect ratio and fps**. Check each with ffprobe first. A 9:16 title card followed by 16:9 footage is a broken video, even if the footage is padded to fit.
 
-Platform cuts from a 1280×800 or 16:9 master. Pick per shot: **pad** keeps the whole UI visible; **crop** fills the frame but must not cut off the point of the shot.
-- 9:16 padded on a brand background: `-vf "scale=1080:-2,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x0f172a,setsar=1"`
-- 1:1 centre crop: `-vf "crop='min(iw,ih)':'min(iw,ih)',scale=1080:1080,setsar=1"`
-- 4:5 padded: `-vf "scale=1080:-2,pad=1080:1350:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1"`
-- 16:9: `-vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1"`
-A layout designed for each ratio (`motion-graphics`) beats any crop. Use these for recorded footage.
+Platform formats come from the source, not from post-production: record footage with `record_start { aspect: "9:16" | "4:5" | "1:1" | "16:9" }` and render graphics at each size with `render_video`. Do not pad (letterbox or pillarbox), shrink or crop one format into another; that leaves dead space or cuts off the UI. If footage in the right format is missing, go back and record it. Exact-size fixes are fine, e.g. `-vf "scale=1080:1920:flags=lanczos,setsar=1"` on a clip that is already 9:16.
 
 Captions: write an SRT that matches the speech or on-screen beats, then
 - burn in: `ffmpeg -i in.mp4 -vf "subtitles=captions.srt:force_style='FontName=Helvetica,FontSize=18,Outline=2,MarginV=60'" -c:a copy out.mp4`
@@ -56,6 +52,6 @@ Compress for upload limits: raise `-crf` (20–26) or set a bitrate (`-b:v 4M -m
 
 ## Verify
 
-- `ffprobe` confirms the dimensions, duration, codecs (h264/aac), fps and `yuv420p` for every deliverable.
+- `ffprobe` confirms the dimensions, duration, codecs (h264/aac), fps and `yuv420p` for every deliverable, and every segment of a joined video had the same dimensions before joining.
 - Frames sampled at the start, middle and end look right when you view them (extract them with `-frames:v 1` and open them): content fills the frame where it should, with no unintended grey or black bars. Captions are in sync and inside safe areas, and audio peaks at or below −1 dBTP.
 - The manifest lists each file with its dimensions, duration, the tools used (record_start / render_video / ffmpeg) and the source files.

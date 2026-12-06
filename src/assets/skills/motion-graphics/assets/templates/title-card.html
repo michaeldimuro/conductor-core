@@ -2,23 +2,31 @@
 <!--
   Title card / end card with a call to action.
   Render: render_video { source: "title-card.html", width: 1080, height: 1920, durationMs: 4000, fps: 30 }
-  Edit: canvas size (--w/--h), colours, logo src, the headline, sub-line and CTA text.
+  Brand: fill every :root variable from the product's real brand (devtools { panel: "brand" } on its site, or
+  the org's brand guide) and link its font stylesheet below. The placeholders are deliberately grey: a card that
+  still looks grey has not been branded. Edit canvas size (--w/--h), logo src, headline, sub-line and CTA text.
 -->
 <html>
 <head>
 <meta charset="utf-8">
+<!-- <link rel="stylesheet" href="BRAND FONT STYLESHEET URL from devtools brand → fontStylesheets"> -->
 <style>
-  :root { --w: 1080px; --h: 1920px; --bg: #0f172a; --accent: #6366f1; --fg: #f8fafc; }
+  :root {
+    --w: 1080px; --h: 1920px;
+    /* BRAND: replace each value */
+    --bg: #1f1f1f; --fg: #f5f5f5; --muted: #a3a3a3; --accent: #d4d4d4; --accent-ink: #111111;
+    --font-display: system-ui, sans-serif; --font-body: system-ui, sans-serif; --heading-weight: 700; --heading-tracking: -0.02em; --radius: 999px;
+  }
   html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: var(--bg); color: var(--fg);
-               font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; display: grid; place-items: center; text-align: center; }
-  .glow { position: absolute; width: 140%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(99, 102, 241, .45), transparent 60%);
+               font-family: var(--font-body); display: grid; place-items: center; text-align: center; }
+  .glow { position: absolute; width: 140%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 35%, transparent), transparent 60%);
           animation: glow 4000ms ease-out both; }
   @keyframes glow { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   .wrap { position: relative; padding: 0 90px; }
   .logo { height: 120px; margin-bottom: 70px; opacity: 0; animation: up 700ms cubic-bezier(.2, .7, .2, 1) 200ms both; }
-  h1 { margin: 0; font-size: 104px; line-height: 1.04; letter-spacing: -.02em; opacity: 0; animation: up 800ms cubic-bezier(.2, .7, .2, 1) 500ms both; }
-  p { margin: 40px 0 0; font-size: 44px; color: #cbd5e1; opacity: 0; animation: up 800ms cubic-bezier(.2, .7, .2, 1) 900ms both; }
-  .cta { display: inline-block; margin-top: 90px; padding: 34px 64px; border-radius: 999px; background: var(--accent); font-size: 44px; font-weight: 700;
+  h1 { margin: 0; font-family: var(--font-display); font-weight: var(--heading-weight); font-size: 104px; line-height: 1.04; letter-spacing: var(--heading-tracking); opacity: 0; animation: up 800ms cubic-bezier(.2, .7, .2, 1) 500ms both; }
+  p { margin: 40px 0 0; font-size: 44px; color: var(--muted); opacity: 0; animation: up 800ms cubic-bezier(.2, .7, .2, 1) 900ms both; }
+  .cta { display: inline-block; margin-top: 90px; padding: 34px 64px; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); font-size: 44px; font-weight: 700;
          opacity: 0; animation: pop 600ms cubic-bezier(.3, 1.4, .5, 1) 1500ms both; }
   @keyframes up { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
   @keyframes pop { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
@@ -27,7 +35,7 @@
 <body>
   <div class="glow"></div>
   <div class="wrap">
-    <img class="logo" src="logo.png" alt="">
+    <img class="logo" src="logo.svg" alt="">
     <h1>Headline that states the outcome</h1>
     <p>One supporting line, true and specific.</p>
     <div class="cta">yourdomain.com</div>

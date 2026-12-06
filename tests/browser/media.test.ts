@@ -65,7 +65,7 @@ describe('conductor-browser media and devtools tools', () => {
     const ctx = h.ctx(ada, 'run_rec_big');
     await h.call(ctx, 'navigate', { url: site.url('/help') });
     const started = json(await h.call(ctx, 'record_start', { path: 'big.webm', width: 1920, height: 1080 }));
-    expect(started.viewport).toContain('1920×1080');
+    expect(String(started.layout)).toContain('1920×1080');
     expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('1920');
     await new Promise((r) => setTimeout(r, 800));
     await h.call(ctx, 'record_stop');
@@ -78,12 +78,49 @@ describe('conductor-browser media and devtools tools', () => {
     expect(Math.min(...corner.stdout)).toBeGreaterThan(230); // the white help page, not Playwright's grey padding (126)
   }, T);
 
+  it('records a 9:16 take in the phone layout and delivers it at 1080×1920', async () => {
+    const ctx = h.ctx(ada, 'run_rec_vertical');
+    await h.call(ctx, 'navigate', { url: site.url('/help') });
+    const started = json(await h.call(ctx, 'record_start', { path: 'vertical.webm', aspect: '9:16' }));
+    expect(started).toMatchObject({ size: { width: 1080, height: 1920 } });
+    expect(String(started.layout)).toContain('540×960');
+    expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('540');
+    await new Promise((r) => setTimeout(r, 800));
+    const t0 = Date.now();
+    const stopped = json(await h.call(ctx, 'record_stop'));
+    const stopMs = Date.now() - t0;
+    expect(stopped).toMatchObject({ saved: 'vertical.webm', size: { width: 1080, height: 1920 } });
+    expect(stopped.warning).toBeUndefined();
+    expect(stopMs).toBeLessThan(30_000);
+    expect(existsSync(join(ctx.workspacePath, 'vertical.layout.webm'))).toBe(false);
+    expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('1280');
+    const ffmpeg = findSystemFfmpeg();
+    if (!ffmpeg) return;
+    const probe = spawnSync(ffmpeg.replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(ctx.workspacePath, 'vertical.webm')], { encoding: 'utf8' });
+    expect(probe.stdout.trim()).toBe('1080,1920');
+    const png = join(ctx.workspacePath, 'v.png');
+    spawnSync(ffmpeg, ['-v', 'error', '-y', '-sseof', '-0.4', '-i', join(ctx.workspacePath, 'vertical.webm'), '-frames:v', '1', png]);
+    const corner = spawnSync(ffmpeg, ['-v', 'error', '-i', png, '-vf', 'crop=1:1:1060:1900', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+    expect(Math.min(...corner.stdout)).toBeGreaterThan(230); // page fills the frame
+  }, T);
+
   it('finishes a recording left running when the run ends', async () => {
     const ctx = h.ctx(ada, 'run_rec_end');
     await h.call(ctx, 'navigate', { url: site.url('/help') });
     await h.call(ctx, 'record_start', { path: 'left-open.webm' });
     await h.svc.endRun('run_rec_end');
     expect(statSync(join(ctx.workspacePath, 'left-open.webm')).size).toBeGreaterThan(0);
+  }, T);
+
+  it('devtools brand reads the colours, fonts, primary button and logo a page really uses', async () => {
+    const ctx = h.ctx(ada, 'run_brand');
+    await h.call(ctx, 'navigate', { url: site.url('/brand') });
+    const brand = json(await h.call(ctx, 'devtools', { panel: 'brand' }));
+    expect(brand.cssTokens).toEqual({ '--bg': '#08061a', '--cyan': '#22d3ee', '--f-display': '"Brandface", system-ui, sans-serif' }); // --gap is neither
+    expect(brand.page).toMatchObject({ backgroundColor: 'rgb(8, 6, 26)' });
+    expect(brand.heading).toMatchObject({ color: 'rgb(238, 243, 251)' });
+    expect(brand.primaryButton).toMatchObject({ text: 'Book a demo', backgroundColor: 'rgb(34, 211, 238)', borderRadius: '999px' });
+    expect(JSON.stringify(brand.logos)).toContain('#22d3ee');
   }, T);
 
   it('devtools shows console messages, page errors, network requests and performance', async () => {

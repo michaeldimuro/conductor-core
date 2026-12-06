@@ -84,6 +84,24 @@ export function encodeArgs(encoder: Encoder, format: VideoFormat, fps: number, o
   return [...input, ...(format === 'mp4' ? h264 : vp9), out];
 }
 
+/** Run ffmpeg on files (no stdin) and wait; rejects with ffmpeg's own error text. */
+export function runEncoder(encoder: Encoder, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(encoder.bin, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (d: Buffer) => {
+      stderr = (stderr + d.toString()).slice(-4000);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited with ${code}: ${stderr.trim() || 'no output'}`))));
+  });
+}
+
+/** Upscale a VP9 WebM recording to an exact size (lanczos), as VP9 WebM: both the system and the bundled ffmpeg can. */
+export function upscaleArgs(input: string, size: { width: number; height: number }, out: string): string[] {
+  return ['-i', input, '-vf', `scale=${size.width}:${size.height}:flags=lanczos,setsar=1`, '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '26', '-deadline', 'good', '-cpu-used', '4', '-pix_fmt', 'yuv420p', '-an', out];
+}
+
 /** A running encoder process fed one image per frame. */
 export interface FrameSink {
   write(frame: Buffer): Promise<void>;

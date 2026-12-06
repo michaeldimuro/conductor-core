@@ -355,7 +355,7 @@ export class BrowserEngine {
     if (!rb) return;
     this.runs.delete(runId);
     // A recording still running when the run ends is finished, so its video is complete on disk.
-    if (rb.recording) await withTimeout(finishRecording(rb.recording), step, 'saving the recording').catch(() => {});
+    if (rb.recording) await withTimeout(finishRecording(rb.recording, { upscale: false }), step, 'saving the recording').catch(() => {});
     rb.recording = undefined;
     let sealed = false;
     try {

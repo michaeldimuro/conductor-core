@@ -2,6 +2,7 @@ import type { Page, Request } from 'playwright';
 import type { ToolResult } from '../contracts/tools.js';
 import { truncate } from '../shared/util.js';
 import { pageResult, parseArgs, publicUrl, type Call } from './tool-runtime.js';
+import { brandPanel } from './brand.js';
 
 /** Entries each panel keeps per run (oldest dropped first). */
 export const DEVTOOLS_BUFFER = 500;
@@ -103,6 +104,7 @@ async function performancePanel(c: Call): Promise<Record<string, unknown>> {
 export async function devtoolsTool(c: Call, args: unknown): Promise<ToolResult> {
   const a = parseArgs('devtools', args);
   if (a.panel === 'performance') return pageResult(c, await performancePanel(c));
+  if (a.panel === 'brand') return pageResult(c, await brandPanel(c));
   const log = c.rb.devtools;
   const since = (at: number) => Math.max(0, Math.round((c.env.kernel.clock.now() - at) / 1000));
   if (a.panel === 'console') {

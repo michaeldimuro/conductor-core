@@ -9,9 +9,10 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root { --w: 1080px; --h: 1920px; }
-  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: #111827 center / cover no-repeat;
-               font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  /* BRAND: fill from devtools { panel: "brand" } on the product's site. */
+  :root { --w: 1080px; --h: 1920px; --bg: #1f1f1f; --font-display: system-ui, sans-serif; }
+  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: var(--bg) center / cover no-repeat;
+               font-family: var(--font-display); }
   .cap { position: absolute; left: 80px; right: 80px; bottom: 420px; text-align: center; color: #fff; font-size: 76px; font-weight: 800; line-height: 1.12;
          text-shadow: 0 6px 24px rgba(0, 0, 0, .55); opacity: 0; transform: translateY(30px) scale(.96); transition: none; }
   .cap em { font-style: normal; color: #a5b4fc; }
