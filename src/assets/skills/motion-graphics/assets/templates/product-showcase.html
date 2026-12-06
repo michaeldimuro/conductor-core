@@ -1,0 +1,92 @@
+<!doctype html>
+<!--
+  Product showcase: real product footage (a record_start WebM) inside a device frame, with a camera that pushes in on
+  details and callouts that appear on cue. Use it to show the product's internals (the assessment, the workspace,
+  the report) with the important part enlarged and labelled, instead of a plain screen recording.
+  Render: render_video { source: "product-showcase.html", width: 1080, height: 1920, durationMs: 6000, fps: 30 }
+  Footage: <video src="footage.webm" data-start="0" data-from="0">. data-start is when it starts on this timeline (ms),
+  data-from is where in the clip to start (s). render_video seeks it frame by frame. Use WebM (VP9) as record_start
+  writes; convert MP4 first (ffmpeg -i in.mp4 -c:v libvpx-vp9 -b:v 0 -crf 30 out.webm).
+  Camera: SHOTS is a list of { at ms, x %, y %, zoom } framing points in the footage; the camera eases between them.
+  Callouts: CALLOUTS is a list of { at ms, until ms, x %, y %, w %, h %, text } boxes, in footage coordinates.
+  Zoom safely: at zoom z only 1/z of the footage width is visible, so a full-width line of text gets cut at both
+  edges. Push in (zoom > 1.1) only on a block narrower than 1/z of the screen and centre x on it; for full-width UI
+  stay at 1-1.08 and point at the detail with a callout instead. Check the edges of every frame for cut-off text.
+  Brand: fill the :root variables from the product's brand (devtools { panel: "brand" }).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<!-- <link rel="stylesheet" href="BRAND FONT STYLESHEET URL"> -->
+<style>
+  :root {
+    --w: 1080px; --h: 1920px;
+    /* BRAND: replace each value */
+    --bg: #1f1f1f; --fg: #f5f5f5; --muted: #a3a3a3; --accent: #d4d4d4; --accent-ink: #111111;
+    --font-display: system-ui, sans-serif; --font-mono: ui-monospace, monospace;
+    /* The device screen: a phone-shaped window by default (the footage's aspect ratio). */
+    --screen-w: 760px; --screen-h: 1351px; --device-top: 330px;
+  }
+  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--font-display); }
+  .glow { position: absolute; inset: -20%; background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 55%); }
+  .device { position: absolute; left: 50%; top: var(--device-top); width: var(--screen-w); height: var(--screen-h); transform: translateX(-50%);
+            border-radius: 64px; padding: 18px; background: #0b0b0f; box-shadow: 0 0 0 2px rgba(255, 255, 255, .12), 0 60px 140px rgba(0, 0, 0, .6);
+            animation: rise 800ms cubic-bezier(.2, .8, .2, 1) both; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 48px; overflow: hidden; background: #000; }
+  .cam { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .callout { position: absolute; border: 4px solid var(--accent); border-radius: 18px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35); opacity: 0; transition: none; }
+  .callout span { position: absolute; left: -4px; bottom: calc(100% + 14px); white-space: nowrap; background: var(--accent); color: var(--accent-ink);
+                  font-size: 30px; font-weight: 700; padding: 10px 18px; border-radius: 12px; }
+  .caption { position: absolute; left: 80px; right: 80px; top: 110px; font-size: 64px; line-height: 1.08; letter-spacing: -.02em; font-weight: 700; text-align: center;
+             opacity: 0; animation: fade 500ms ease-out 400ms both; }
+  @keyframes rise { from { opacity: 0; transform: translate(-50%, 40px) scale(.94); } to { opacity: 1; transform: translateX(-50%); } }
+  @keyframes fade { to { opacity: 1; } }
+</style>
+</head>
+<body>
+  <div class="glow"></div>
+  <div class="caption">See how each candidate works</div>
+  <div class="device"><div class="screen">
+    <div class="cam" id="cam"><video src="footage.webm" data-start="0" data-from="0" muted playsinline></video></div>
+  </div></div>
+  <script>
+    // EDIT: framing and callouts (percentages of the footage; zoom 1 = whole screen).
+    const SHOTS = [
+      { at: 0, x: 50, y: 50, zoom: 1 },
+      { at: 6000, x: 50, y: 56, zoom: 1.06 }, // a slow push that stays inside the page margins
+    ];
+    const CALLOUTS = [
+      { at: 2600, until: 5200, x: 5, y: 48, w: 90, h: 16, text: 'Same task, model and budget' },
+    ];
+    const cam = document.getElementById('cam');
+    const screen = cam.parentElement;
+    const boxes = CALLOUTS.map((c) => {
+      const el = document.createElement('div');
+      el.className = 'callout';
+      el.innerHTML = `<span>${c.text}</span>`;
+      Object.assign(el.style, { left: c.x + '%', top: c.y + '%', width: c.w + '%', height: c.h + '%' });
+      cam.appendChild(el);
+      return el;
+    });
+    const ease = (p) => (p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+    // Drawn from the render time, so every frame is exact.
+    window.conductorRender = (ms) => {
+      let a = SHOTS[0], b = SHOTS[SHOTS.length - 1];
+      for (let i = 0; i < SHOTS.length - 1; i++) if (ms >= SHOTS[i].at && ms <= SHOTS[i + 1].at) { a = SHOTS[i]; b = SHOTS[i + 1]; break; }
+      if (ms > SHOTS[SHOTS.length - 1].at) a = b;
+      const p = b.at === a.at ? 1 : ease(Math.min(1, Math.max(0, (ms - a.at) / (b.at - a.at))));
+      const zoom = a.zoom + (b.zoom - a.zoom) * p, x = a.x + (b.x - a.x) * p, y = a.y + (b.y - a.y) * p;
+      const W = screen.clientWidth, H = screen.clientHeight;
+      // Centre the framing point, clamped so the edges of the footage never show.
+      const tx = Math.min(0, Math.max(W - W * zoom, W / 2 - (x / 100) * W * zoom));
+      const ty = Math.min(0, Math.max(H - H * zoom, H / 2 - (y / 100) * H * zoom));
+      cam.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+      CALLOUTS.forEach((c, i) => {
+        const fade = Math.min(1, Math.max(0, (ms - c.at) / 250), Math.max(0, (c.until - ms) / 250));
+        boxes[i].style.opacity = ms < c.at || ms > c.until ? 0 : fade;
+      });
+    };
+  </script>
+</body>
+</html>

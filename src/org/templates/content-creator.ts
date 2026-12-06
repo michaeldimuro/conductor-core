@@ -18,6 +18,8 @@ const PRODUCTION_RULES = [
   '- Cuts and transitions: hard cuts by default; add a short transition (fade, dissolve, fade to black, slide) only where it helps, such as card to footage or a change of scene, using your judgement and the script\'s notes (skill: video-post-production).',
   '- Debug a page that looks wrong on camera with conductor-browser devtools (console, network, performance) before re-recording.',
   '',
+  '- Ad creative: build ads from a mix of scene types (a bold-statement hook, the product\'s internals recorded from a demo workspace and composited with push-ins and callouts, results as data visualisation, explainer graphics, the CTA card), as the script plans them. The marketing site is at most a brief establishing shot; prospects have already seen it. Label sample data on screen and never show real customer or candidate data (skill: motion-graphics).',
+  '- Before handing in, check sampled frames full size: no camera move cuts text at the frame edge, and motion is rendered at the final frame rate.',
   'Brand and format',
   '- Every card, caption and graphic uses the product\'s real brand: its colours, fonts, logo, light or dark mode and button style. Take them from the org\'s brand guide, or read them from the product\'s site with conductor-browser devtools panel "brand". Never invent a palette.',
   '- One video, one format: the title card, footage and end card of a piece share the same dimensions and aspect ratio. Record and render each platform format natively; never pad, letterbox, shrink or crop one format into another.',

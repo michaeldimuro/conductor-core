@@ -26,6 +26,7 @@ Open one parent issue per campaign or content batch with the **direction brief**
 - Channel(s) and formats (e.g. LinkedIn: 1 native vertical video + 2 text/image posts).
 - The message in one sentence, the call to action and its exact tracked link.
 - Constraints: claims that need evidence, approvals that apply, deadline, budgets (ElevenLabs characters, generation credits).
+- For ads and videos: what of the product to show (the internals the customer gets, from a demo workspace with sample data, not the marketing site) and where that footage comes from.
 
 Then create the three child issues in one go, each with the lead as reviewer, in status **todo**, chained with `blockedBy`:
 
@@ -44,6 +45,7 @@ Establish what kind of content can and should be made, from evidence, before any
 - **What has worked**: the top and bottom performers on this channel (impressions, engagement rate, clicks, signups), with sources and the time window. Say "unknown" where data is missing; never estimate.
 - **Audience signal**: the questions, objections and words buyers actually use (sales notes, replies, comments, search terms).
 - **Allowed claims**: the product facts and figures that are verified and where each comes from; claims that must not be made.
+- **Figures for graphics**: the numbers a chart or stat card may show, each with its source, or the product's own labelled sample data (and the label to show).
 - **Recommendation**: the format, length, hook pattern and posting time to use, and what to avoid, each tied to a finding; one experiment to learn from this batch.
 
 Deliver it as a short baseline document on the baseline issue. It is the writer's brief.
@@ -55,10 +57,13 @@ Write everything the audience reads or hears, following the brief and the baseli
 - **Post copy** for each post: the exact text as it will be published, with the CTA and tracked link, and alt text for each visual.
 - **Video script**, scene by scene, in this table (the creator builds the video from it, and the line ids name the voiceover files):
 
-  | id | seconds | on screen (visual) | on-screen text | voiceover line |
-  |---|---|---|---|---|
-  | scene-1 | 0–3 | title card | Hire for AI skill | Hiring for AI skills? |
-  | scene-2 | 3–9 | site, scroll to the example session | Same task, same model | Tokenwise gives every candidate the same task… |
+  | id | seconds | type | on screen (visual) | on-screen text | voiceover line |
+  |---|---|---|---|---|---|
+  | scene-1 | 0–2 | bold statement | "AI skill is easy to claim." | AI skill is easy to claim | AI skill is easy to claim. |
+  | scene-2 | 2–7 | product internals | the candidate's task workspace in a device frame, callout on the budget meter | Same task, same budget | Every candidate gets the same real task… |
+  | scene-3 | 7–11 | data viz | sample report scores, one bar highlighted (label: Sample data) | Scored against an expert | …and a score you can compare. |
+
+  Types: bold statement, product internals, data viz, explainer graphic, proof, CTA (see the motion-graphics skill). For an ad, mix them: open on a bold statement, spend most of the time on the product's internals and what it produces, show results as data, close on the CTA; the marketing site is at most a brief establishing shot.
 
   Voiceover runs at about 2.5 words per second, so a 6 s scene holds about 15 words. Mark the scenes that cut directly and any that need a transition, and why (see video-post-production). Name the voice style you want (e.g. "warm, confident, mid-pace, American").
 - **Captions**: the script's lines are the caption text; most social video autoplays muted, so captions are always burned in or shipped as SRT.
@@ -76,7 +81,7 @@ Produce the media from the accepted script, exactly:
 
 ## Stage 5: QA and approval (lead)
 
-Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
+Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
 
 ## Working on the issues: quiet, by status
 

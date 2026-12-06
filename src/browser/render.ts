@@ -11,7 +11,10 @@ import { errorResult, parseArgs, workspaceFile, workspaceRelative, type ToolEnv 
 /**
  * Put every animation of the page at time `t` (ms since the first frame): each animation is paused and seeked
  * relative to the frame it first appeared on, so CSS animations, transitions and Web Animations started later
- * (by a timer, a class toggle) play from their own start. Then the page's own hook draws anything else.
+ * (by a timer, a class toggle) play from their own start. Every <video> is paused and seeked to its own time:
+ * `data-start` (ms on the timeline when it starts, default 0), `data-from` (seconds into the clip, default 0)
+ * and `data-rate` (playback speed, default 1); it holds its first frame before and its last frame after.
+ * Then the page's own hook draws anything else.
  */
 const SEEK_JS = `async (t) => {
   const seen = window.__conductorSeen || (window.__conductorSeen = new WeakMap());
@@ -19,13 +22,30 @@ const SEEK_JS = `async (t) => {
     if (!seen.has(a)) { seen.set(a, t); a.pause(); }
     a.currentTime = t - seen.get(a);
   }
+  await Promise.all([...document.querySelectorAll('video')].map((v) => {
+    if (!v.paused) v.pause();
+    if (v.readyState < 1 || v.error) return null;
+    const num = (k, d) => { const n = parseFloat(v.dataset[k]); return Number.isFinite(n) ? n : d; };
+    const local = Math.max(0, (t - num('start', 0)) / 1000) * num('rate', 1) + num('from', 0);
+    const target = Math.min(local, Math.max(0, v.duration - 0.001));
+    if (Math.abs(v.currentTime - target) < 0.0005 && !v.seeking) return null;
+    return new Promise((resolve) => { v.addEventListener('seeked', resolve, { once: true }); v.currentTime = target; });
+  }));
   if (typeof window.conductorRender === 'function') await window.conductorRender(t);
 }`;
 
 const READY_JS = `(async () => {
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   await Promise.all([...document.images].map((img) => img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; })));
-  return { images: document.images.length, broken: [...document.images].filter((i) => i.naturalWidth === 0).map((i) => i.getAttribute('src')).slice(0, 10) };
+  const videos = [...document.querySelectorAll('video')];
+  await Promise.all(videos.map((v) => {
+    v.muted = true; v.autoplay = false; v.preload = 'auto';
+    if (v.readyState >= 2 || v.error) return null;
+    return new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); v.load(); });
+  }));
+  const broken = [...document.images].filter((i) => i.naturalWidth === 0).map((i) => i.getAttribute('src'))
+    .concat(videos.filter((v) => v.error || v.readyState < 2).map((v) => (v.currentSrc || v.getAttribute('src') || 'video') + ' (video: use WebM/VP9; this browser cannot decode H.264 MP4)'));
+  return { images: document.images.length, videos: videos.length, broken: broken.slice(0, 10) };
 })()`;
 
 interface RenderPlan {
@@ -94,7 +114,7 @@ export async function renderVideo(env: ToolEnv, ctx: ToolCallContext, args: unkn
     page.on('pageerror', (e) => errors.push(e.message));
     await page.clock.install();
     await page.goto(pathToFileURL(source).href, { waitUntil: 'load' });
-    const ready = (await page.evaluate(READY_JS)) as { images: number; broken: string[] };
+    const ready = (await page.evaluate(READY_JS)) as { images: number; videos: number; broken: string[] };
 
     let emit: RenderPlan['emit'];
     if (format === 'png-frames') {
@@ -113,7 +133,7 @@ export async function renderVideo(env: ToolEnv, ctx: ToolCallContext, args: unkn
     const rel = workspaceRelative(ws, out);
     const notes: string[] = [];
     if (a.format === 'mp4' && format === 'webm') notes.push('ffmpeg is not installed on this machine, so the video was written as WebM (VP9) with Playwright\'s bundled encoder.');
-    if (ready.broken.length > 0) notes.push(`images that failed to load: ${ready.broken.join(', ')}`);
+    if (ready.broken.length > 0) notes.push(`media that failed to load: ${ready.broken.join(', ')}`);
     if (errors.length > 0) notes.push(`page errors: ${errors.slice(0, 3).join(' | ')}`);
     const saved = format === 'png-frames' ? null : saveArtifact({ ctx, env }, basename(out), { file: out });
     env.kernel.audit.record({

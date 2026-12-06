@@ -180,6 +180,34 @@ describe('conductor-browser media and devtools tools', () => {
     expect(pixel(6, 5)).toBe('255,0,0'); // timer fired: red, and the box moved off x=5
   }, T);
 
+  it('steps embedded footage frame by frame: a <video> follows data-start and data-from', async () => {
+    const ffmpeg = findSystemFfmpeg();
+    if (!ffmpeg) return;
+    const ctx = h.ctx(ada, 'run_render_video');
+    // A 2 s clip: red for the first second, then blue.
+    const made = spawnSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=1:r=30', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=1:r=30',
+      '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '30', '-pix_fmt', 'yuv420p', join(ctx.workspacePath, 'clip.webm')]);
+    expect(made.status).toBe(0);
+    writeFileSync(join(ctx.workspacePath, 'comp.html'), `<!doctype html><style>html,body{margin:0;width:200px;height:100px;background:#fff}
+      video{position:absolute;top:0;width:64px;height:64px}</style>
+      <video id="a" src="clip.webm" data-start="500" style="left:0"></video>
+      <video id="b" src="clip.webm" data-from="1.5" style="left:100px"></video>`);
+    const out = json(await h.call(ctx, 'render_video', { source: 'comp.html', width: 200, height: 100, durationMs: 2000, fps: 10, format: 'png-frames' }));
+    expect(out.notes).toBeUndefined(); // the clip loaded
+    const dir = join(ctx.workspacePath, String(out.saved));
+    const pixel = (frame: number, x: number): number[] => {
+      const r = spawnSync(ffmpeg, ['-v', 'error', '-i', join(dir, `frame-${String(frame).padStart(5, '0')}.png`), '-vf', `crop=1:1:${x}:30`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+      return [...r.stdout];
+    };
+    const isRed = (p: number[]) => p[0]! > 200 && p[2]! < 60;
+    const isBlue = (p: number[]) => p[2]! > 200 && p[0]! < 60;
+    expect(isRed(pixel(1, 30))).toBe(true); // t=0: clip A holds its first frame until it starts at 500 ms
+    expect(isRed(pixel(12, 30))).toBe(true); // t=1100: A is 0.6 s in, still red
+    expect(isBlue(pixel(17, 30))).toBe(true); // t=1600: A is 1.1 s in, blue
+    expect(isBlue(pixel(1, 130))).toBe(true); // B starts 1.5 s into the clip: blue from the first frame
+    expect(isBlue(pixel(20, 130))).toBe(true); // and holds its last frame past the end
+  }, T);
+
   it('encodes renders with the best encoder available, falling back to WebM without ffmpeg', async () => {
     const ctx = h.ctx(ada, 'run_encode');
     writeFileSync(join(ctx.workspacePath, 'anim.html'), ANIMATION);

@@ -1,0 +1,77 @@
+<!doctype html>
+<!--
+  Data visualisation: a headline, a big counter and an animated bar chart (one bar can be highlighted), driven by
+  the DATA block below. Use it for results, comparisons and the "what you get" beat of an ad.
+  Render: render_video { source: "data-viz.html", width: 1080, height: 1920, durationMs: 4500, fps: 30 }
+  Truth: use real, sourced figures (cite the source in the manifest), or set DATA.label to "Sample data" /
+  "Illustrative" so the label is on screen. Never present made-up numbers as results.
+  Brand: fill the :root variables from the product's brand (devtools { panel: "brand" }).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<!-- <link rel="stylesheet" href="BRAND FONT STYLESHEET URL"> -->
+<style>
+  :root {
+    --w: 1080px; --h: 1920px;
+    /* BRAND: replace each value */
+    --bg: #1f1f1f; --panel: rgba(255, 255, 255, .04); --line: rgba(255, 255, 255, .12); --fg: #f5f5f5; --muted: #a3a3a3;
+    --accent: #d4d4d4; --accent-2: #8a8a8a;
+    --font-display: system-ui, sans-serif; --font-body: system-ui, sans-serif; --font-mono: ui-monospace, monospace;
+  }
+  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--font-body); }
+  .wrap { position: absolute; inset: 220px 80px 300px; display: flex; flex-direction: column; }
+  .eyebrow { font-family: var(--font-mono); font-size: 30px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); opacity: 0; animation: in 500ms ease-out 100ms both; }
+  h2 { font-family: var(--font-display); font-size: 84px; line-height: 1.05; letter-spacing: -.02em; margin: 28px 0 0; opacity: 0; animation: in 600ms cubic-bezier(.2, .8, .2, 1) 250ms both; }
+  .counter { margin-top: 70px; display: flex; align-items: baseline; gap: 20px; opacity: 0; animation: in 500ms ease-out 600ms both; }
+  .counter b { font-family: var(--font-display); font-size: 200px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .counter span { font-size: 40px; color: var(--muted); max-width: 420px; }
+  .chart { margin-top: 80px; background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 48px 44px; display: grid; gap: 34px; }
+  .row { display: grid; grid-template-columns: 300px 1fr 120px; align-items: center; gap: 24px; opacity: 0; animation: in 400ms ease-out both; }
+  .row .name { font-size: 36px; color: var(--muted); }
+  .row.hi .name { color: var(--fg); font-weight: 600; }
+  .track { height: 34px; border-radius: 17px; background: var(--line); overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 17px; background: var(--accent-2); animation: fill 1100ms cubic-bezier(.2, .8, .2, 1) both; }
+  .row.hi .fill { background: var(--accent); }
+  .val { font-family: var(--font-mono); font-size: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  .label { position: absolute; left: 80px; bottom: 240px; font-family: var(--font-mono); font-size: 26px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  @keyframes in { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+  @keyframes fill { to { width: var(--to); } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="eyebrow" id="eyebrow"></div>
+    <h2 id="title"></h2>
+    <div class="counter"><b id="count">0</b><span id="countLabel"></span></div>
+    <div class="chart" id="chart"></div>
+  </div>
+  <div class="label" id="label"></div>
+  <script>
+    // EDIT: the figures. `max` scales the bars; `highlight` marks the bar to emphasise; `label` shows on screen.
+    const DATA = {
+      eyebrow: 'Sample report',
+      title: 'Same task. Very different AI skill.',
+      counter: { value: 91, suffix: '', label: 'quality score of the strongest candidate' },
+      unit: '', max: 100, highlight: 'Candidate A',
+      rows: [ ['Candidate A', 91], ['Candidate B', 74], ['Candidate C', 58], ['Candidate D', 42] ],
+      label: 'Sample data',
+    };
+    const $ = (id) => document.getElementById(id);
+    $('eyebrow').textContent = DATA.eyebrow; $('title').textContent = DATA.title; $('countLabel').textContent = DATA.counter.label; $('label').textContent = DATA.label || '';
+    DATA.rows.forEach(([name, v], i) => {
+      const row = document.createElement('div');
+      row.className = 'row' + (name === DATA.highlight ? ' hi' : '');
+      row.style.animationDelay = `${1100 + i * 180}ms`;
+      row.innerHTML = `<div class="name">${name}</div><div class="track"><div class="fill" style="--to:${(v / DATA.max) * 100}%;animation-delay:${1250 + i * 180}ms"></div></div><div class="val">${v}${DATA.unit}</div>`;
+      $('chart').appendChild(row);
+    });
+    // The counter is drawn from the render time, so every frame is exact: it counts up from 700 ms to 1900 ms.
+    window.conductorRender = (ms) => {
+      const p = Math.min(1, Math.max(0, (ms - 700) / 1200));
+      const eased = 1 - Math.pow(1 - p, 3);
+      $('count').textContent = Math.round(DATA.counter.value * eased) + DATA.counter.suffix;
+    };
+  </script>
+</body>
+</html>
