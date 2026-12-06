@@ -27,13 +27,15 @@ Open one parent issue per campaign or content batch with the **direction brief**
 - The message in one sentence, the call to action and its exact tracked link.
 - Constraints: claims that need evidence, approvals that apply, deadline, budgets (ElevenLabs characters, generation credits).
 
-Then create the three child issues in one go, each with the lead as reviewer, and chain them with `blockedBy` so each starts when its input exists:
+Then create the three child issues in one go, each with the lead as reviewer, in status **todo**, chained with `blockedBy`:
 
 1. Baseline → analyst.
 2. Copy and script → writer, `blockedBy` the baseline.
 3. Production → creator, `blockedBy` the copy and script.
 
-Each child links the parent and quotes the parts of the brief it needs. Review every handoff before the next stage starts: send it back if it does not meet the brief.
+Leave them in todo: an issue with open `blockedBy` waits on its own, and Conductor wakes its owner the moment the issue it waits on is done. Never set a waiting stage to `blocked` by hand; that stops the automatic start and someone then has to clear it.
+
+Put everything a stage needs in its issue body when you create it (the brief excerpt, inputs, constraints, capture targets, budgets), so nobody has to be told again later. Review every handoff before the next stage starts, with the review action: accept it, or reject it with all the fixes in one note.
 
 ## Stage 2: Baseline (analyst)
 
@@ -75,6 +77,17 @@ Produce the media from the accepted script, exactly:
 ## Stage 5: QA and approval (lead)
 
 Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
+
+## Working on the issues: quiet, by status
+
+Every comment that @mentions someone starts a paid run for them. Handoffs move by status, not by mentions:
+
+- Finishing a stage: attach the work, post **one** handoff comment (what is attached, what changed, open questions), and submit it for review. That wakes the lead; do not also @mention them.
+- Accepting a stage (review action) closes it, and the next stage's owner is woken automatically. Rejecting returns it to its owner with your note. Neither needs a comment or a mention.
+- When all children are done, the parent's owner is woken automatically.
+- @mention someone only to ask for an action they would not otherwise be woken for, such as a question on a line or a missing input. Never @mention to acknowledge, confirm, thank, agree or restate; if you have nothing new to add, add nothing.
+- Do not comment on another stage's issue unless you are asked a question there.
+- A blocker only the owner can clear (billing, access, approval): block the issue once with the reason; do not repeat it in comments.
 
 ## Rules for everyone
 
