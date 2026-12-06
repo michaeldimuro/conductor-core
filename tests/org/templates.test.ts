@@ -94,7 +94,7 @@ describe('org templates (core use case 1)', () => {
       const t = org.listTemplates().find((x) => x.id === id)!;
       const creator = t.departments.flatMap((d) => d.agents).find((a) => a.role === 'Content Creator');
       expect(creator, id).toBeDefined();
-      expect(creator!.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production']);
+      expect(creator!.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production', 'marketing-production-pipeline']);
       expect(creator!.backstory).toContain('record_start');
       expect(creator!.backstory).toContain('render_video');
       expect(creator!.backstory).toMatch(/only if they are installed and available/);
@@ -102,7 +102,14 @@ describe('org templates (core use case 1)', () => {
     }
     const acme = org.createFromTemplate('saas-startup', { name: 'Acme' }, OWNER);
     const rowan = org.listAgents(acme.id).find((a) => a.role === 'Content Creator')!;
-    expect(rowan.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production']);
+    expect(rowan.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production', 'marketing-production-pipeline']);
+    expect(rowan.backstory).toMatch(/do not write, reword or extend copy or scripts/);
+    // The whole marketing team runs the same pipeline: lead → analyst → writer → creator.
+    for (const role of ['Head of Marketing', 'Growth Analyst', 'Content Marketer']) {
+      const a = org.listAgents(acme.id).find((x) => x.role === role)!;
+      expect(a.skills, role).toEqual(['marketing-production-pipeline']);
+      expect(a.backstory, role).toContain('marketing-production-pipeline');
+    }
   });
 
   it('creates every template, and the same template twice without collisions', () => {

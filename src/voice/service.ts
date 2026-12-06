@@ -5,7 +5,7 @@ import { OWNER } from '../contracts/types.js';
 import { settings } from '../db/schema/index.js';
 import { ConductorError, invalid } from '../shared/errors.js';
 import { createElevenLabsClient, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, type ElevenLabsClient, type SpeechStream } from './elevenlabs.js';
-import { STT_MODELS, TTS_MODELS, type TranscriptResult, type VoiceConfig, type VoiceConfigPatch, type VoiceOption, type VoiceStatus } from './types.js';
+import { STT_MODELS, TTS_MODELS, type TranscriptResult, type TtsModel, type VoiceConfig, type VoiceConfigPatch, type VoiceOption, type VoiceStatus } from './types.js';
 
 export const VOICE_SETTING_KEY = 'voice.config';
 export const DEFAULT_VOICE_SECRET_REF = 'voice/elevenlabs';
@@ -32,7 +32,8 @@ export interface VoiceService {
   /** The voice an agent speaks with (its own, else the default, else a premade fallback). */
   voiceFor(agentId: string | null): string;
   listVoices(opts?: { refresh?: boolean }): Promise<VoiceOption[]>;
-  speak(req: { text: string; agentId?: string | null; voiceId?: string | null }, signal?: AbortSignal): Promise<SpeechStream>;
+  /** `model` overrides the install's chat TTS model (e.g. a higher-quality one for video narration). */
+  speak(req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel }, signal?: AbortSignal): Promise<SpeechStream>;
   transcribe(audio: Buffer, mime: string, signal?: AbortSignal): Promise<TranscriptResult>;
 }
 
@@ -135,7 +136,7 @@ export function createVoiceService(k: Kernel, deps: { org: OrgService; client?: 
       if (text.length > MAX_SPEECH_CHARS) throw invalid(`text is longer than ${MAX_SPEECH_CHARS} characters; split it into sentences`);
       const voiceId = req.voiceId ?? voiceFor(req.agentId ?? null);
       if (!VOICE_ID.test(voiceId)) throw invalid('voiceId is not an ElevenLabs voice id');
-      return client.speak(await apiKey(), { text, voiceId, model: load().ttsModel }, signal);
+      return client.speak(await apiKey(), { text, voiceId, model: req.model ?? load().ttsModel }, signal);
     },
 
     async transcribe(audio, mime, signal) {

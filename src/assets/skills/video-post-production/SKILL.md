@@ -1,6 +1,6 @@
 ---
 name: video-post-production
-description: Finish videos with ffmpeg and ffprobe when they are installed on this machine. Convert WebM recordings and renders to MP4, trim, join same-format segments, burn in or attach captions, add music or voice-over, normalise loudness, grab thumbnails and compress. Use after browser-video-capture or motion-graphics, or for any edit of existing footage. Never use ffmpeg to capture the screen.
+description: Finish videos with ffmpeg and ffprobe when they are installed on this machine. Convert WebM recordings and renders to MP4, trim, join same-format segments with hard cuts or transitions, burn in or attach captions, lay in ElevenLabs voiceover and music, normalise loudness, grab thumbnails and compress. Use after browser-video-capture or motion-graphics, or for any edit of existing footage. Never use ffmpeg to capture the screen.
 ---
 
 ## First: is ffmpeg available?
@@ -35,6 +35,37 @@ Join segments (list file lines: `file 'a.mp4'`):
 Only join segments with the **same dimensions, aspect ratio and fps**. Check each with ffprobe first. A 9:16 title card followed by 16:9 footage is a broken video, even if the footage is padded to fit.
 
 Platform formats come from the source, not from post-production: record footage with `record_start { aspect: "9:16" | "4:5" | "1:1" | "16:9" }` and render graphics at each size with `render_video`. Do not pad (letterbox or pillarbox), shrink or crop one format into another; that leaves dead space or cuts off the UI. If footage in the right format is missing, go back and record it. Exact-size fixes are fine, e.g. `-vf "scale=1080:1920:flags=lanczos,setsar=1"` on a clip that is already 9:16.
+
+## Cuts and transitions
+
+Decide for each join; the script may already say. **The default is a hard cut** (just join the segments): it is invisible and keeps the pace.
+
+Use a transition only when it tells the viewer something:
+- **Change of place or kind of shot**: a title card into footage, footage into an end card, one product area to another. Use a short `fade` or `dissolve` (0.3–0.5 s).
+- **Time passing or a new chapter**: `fadeblack` (0.4–0.6 s).
+- **Moving through a sequence or carousel**: `slideleft` / `smoothleft` (0.3–0.4 s), used consistently.
+
+Cut directly within one continuous action (the same page, a click and its result), between beats that belong together, and on the beat of the voiceover. Use at most one or two transition styles per piece, never flashy wipes or spins, and keep transitions shorter than 0.6 s.
+
+Transitions need ffmpeg's `xfade`, which needs the system ffmpeg (the browser's bundled one cannot). Both segments must share size, fps and pixel format, so normalise them in the same filter:
+`ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v]fps=30,settb=AVTB,format=yuv420p[a];[1:v]fps=30,settb=AVTB,format=yuv420p[b];[a][b]xfade=transition=fade:duration=0.4:offset=2.6,format=yuv420p[v]" -map "[v]" -c:v libx264 -crf 18 -pix_fmt yuv420p out.mp4`
+`offset` is when the transition starts: the length of the first segment minus the transition duration. Chain more segments by feeding `[v]` into the next `xfade`; each transition shortens the total by its duration, so recompute later offsets and voiceover start times. For several segments with only hard cuts, join them with concat instead.
+Without the system ffmpeg, use hard cuts, and build any fades into the rendered cards themselves (an entrance and exit animation in the `motion-graphics` HTML).
+
+## Voiceover
+
+The script comes from the writer (see `marketing-production-pipeline`); you voice it, you never write or change it.
+
+1. Voice the lines: `conductor-voice__voiceover { lines: [{ id: "scene-1", text: "…" }, …], voiceId, path: "vo" }` writes `vo/scene-1.mp3` and so on, with approximate durations. Pick the voice with `conductor-voice__list_voices` to match the requested style, and use the same voice for the whole piece. `eleven_multilingual_v2` (the default) is natural narration; `eleven_v3` is more expressive. ElevenLabs bills per character, so voice only the accepted script, and keep the characters used in the manifest.
+2. Fit picture to voice: measure each line with ffprobe, then cut each scene to at least its line's length plus about 0.3 s of air. Re-record or re-render a scene rather than speeding up the voice.
+3. Place each line at its scene's start (ms) and mix, music (if any, licensed) ducked under the voice:
+`ffmpeg -i video.mp4 -i vo/scene-1.mp3 -i vo/scene-2.mp3 -filter_complex "[1:a]adelay=300:all=1[l1];[2:a]adelay=3300:all=1[l2];[l1][l2]amix=inputs=2:duration=longest:normalize=0,apad[vo]" -map 0:v -map "[vo]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`
+   With music: `[3:a]volume=0.15[m];[vo][m]amix=inputs=2:duration=first:normalize=0[a]`, or duck it under the voice with `sidechaincompress`.
+4. Normalise the loudness (below) and burn in captions whose timing matches each line's start and length.
+
+Without a `conductor-voice` tool (no ElevenLabs key in Settings → Voice), deliver the video with burned-in captions and say that the voiceover was not produced.
+
+## Captions and audio
 
 Captions: write an SRT that matches the speech or on-screen beats, then
 - burn in: `ffmpeg -i in.mp4 -vf "subtitles=captions.srt:force_style='FontName=Helvetica,FontSize=18,Outline=2,MarginV=60'" -c:a copy out.mp4`

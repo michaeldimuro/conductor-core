@@ -56,6 +56,8 @@ Every graphic uses the brand of the product it is about, never a palette you mad
 - Text: at least 48 px on 1080-wide frames, high contrast, at most about 8 words per line, inside platform safe areas (keep 160 px clear at the top and bottom of 9:16).
 - Label animated screenshots honestly: a moving screenshot is not a screen recording. Never invent UI, features, customers, logos, metrics or testimonials; only show what exists and is approved.
 - Loops (landing pages): make the last frame match the first.
+- Transitions: a card that is joined to footage with a hard cut needs a clean first and last frame; one that dissolves into footage can end on its background. Build fades into the card's own animation when there will be no `xfade` in post-production.
+- With a voiceover, time each beat to its line (the script's scene seconds, then the measured MP3 length), not the other way round.
 - One look across the piece: the cards use the same background, type and accent as the product shown in the footage, so the cut from card to footage feels continuous.
 
 ## Verify

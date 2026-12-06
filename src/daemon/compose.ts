@@ -21,7 +21,7 @@ import type { Supervisor } from '../runtime/supervisor.js';
 import { DEFAULT_PORT, VERSION, type DaemonConfig, type Services } from './container.js';
 import { bounded } from './lifecycle.js';
 import { watchAdapterPlugins } from './plugin-watch.js';
-import { createMeetingService, createVoiceService } from '../voice/index.js';
+import { createMeetingService, createVoiceService, createVoiceToolProvider } from '../voice/index.js';
 
 export interface ComposeOptions extends KernelOptions {
   config?: Partial<DaemonConfig>;
@@ -134,6 +134,8 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   connectors.registerBuiltin(skills.toolProvider());
   connectors.registerBuiltin(browser.toolProvider());
   connectors.registerBuiltin(createFilesToolProvider(kernel));
+  const voice = createVoiceService(kernel, { org });
+  connectors.registerBuiltin(createVoiceToolProvider(kernel, voice));
 
   // Provider accounts (Claude Code / Codex logins) and model catalogs for the dropdowns.
   const models = createModelCatalog({ registry, secrets: kernel.secrets, log: kernel.log, ...(opts.cliExec ? { exec: opts.cliExec } : {}) });
@@ -143,7 +145,6 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
     onAccountChange: (provider) => models.invalidate(CLI_PROVIDER_ADAPTER[provider]),
   });
 
-  const voice = createVoiceService(kernel, { org });
   const meetings = createMeetingService(kernel, { org, work, memory, utility, runtime });
 
   return {
