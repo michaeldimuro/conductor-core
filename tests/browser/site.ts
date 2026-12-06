@@ -114,6 +114,11 @@ export async function startSite(): Promise<TestSite> {
           state.paid++;
           return html(res, page('Paid', `<h1>Payment #${state.paid} complete</h1><a href="/pay">Back</a>`));
         case 'GET /help': return html(res, page('Help', '<h1>Help center</h1>'));
+        case 'GET /noisy': return html(res, page('Noisy', `<h1>Noisy</h1><script>
+          console.log('hello from the page'); console.error('something broke');
+          fetch('/missing.json').catch(() => {});
+          setTimeout(() => { throw new Error('boom later'); }, 0);
+        </script>`));
         case 'GET /echo-form':
           return html(res, page('Echo', `
             <form method="post" action="/echo">

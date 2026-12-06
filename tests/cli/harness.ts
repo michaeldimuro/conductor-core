@@ -43,6 +43,8 @@ export interface HarnessOptions {
   token?: string | null;
   nodeVersion?: string;
   chromium?: string | null;
+  /** Playwright's bundled ffmpeg (default present). */
+  pwFfmpeg?: string | null;
 }
 
 export interface Harness {
@@ -129,6 +131,7 @@ export function harness(opts: HarnessOptions = {}): Harness {
     readStdin: async () => opts.stdin ?? '',
     editText: async (initial) => `${initial} (edited)`,
     chromiumPath: async () => (opts.chromium === undefined ? '/fake/chromium' : opts.chromium),
+    playwrightFfmpegPath: () => (opts.pwFfmpeg === undefined ? '/fake/pw-ffmpeg' : opts.pwFfmpeg),
     sleep: async (ms) => {
       now += ms;
     },

@@ -210,12 +210,14 @@ describe('browser units', () => {
   it('exposes accurate tool definitions and hides evaluate below autonomy 2', () => {
     const defs = toolDefs(2);
     expect(defs.map((d) => d.name)).toEqual([
-      'navigate', 'snapshot', 'click', 'type', 'select', 'screenshot', 'extract', 'download', 'upload', 'tabs', 'evaluate', 'fill_secret', 'restart', 'request_human',
+      'navigate', 'snapshot', 'click', 'type', 'select', 'screenshot', 'extract', 'download', 'upload', 'tabs', 'evaluate', 'fill_secret',
+      'record_start', 'record_chapter', 'record_stop', 'devtools', 'render_video', 'restart', 'request_human',
     ]);
     const risk = Object.fromEntries(defs.map((d) => [d.name, d.risk]));
     expect(risk).toMatchObject({
       navigate: 'external_read', snapshot: 'external_read', screenshot: 'external_read', extract: 'external_read',
       click: 'external_write', type: 'external_write', select: 'external_write', upload: 'external_write', evaluate: 'high',
+      record_start: 'external_read', record_stop: 'external_read', devtools: 'external_read', render_video: 'write',
     });
     for (const d of defs) {
       expect(d.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });

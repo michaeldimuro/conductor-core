@@ -12,6 +12,8 @@ import { redact, TimeoutError, withTimeout } from '../shared/util.js';
 import { scrubPlaintextStores } from './at-rest.js';
 import { profileProcesses, type ProfileProcesses } from './processes.js';
 import { decryptJar, encryptJar } from './crypto.js';
+import { newDevtoolsLog, watchPage, type DevtoolsLog } from './devtools.js';
+import { finishRecording, type ActiveRecording } from './recording.js';
 import { hostOf, isUrlAllowed } from './domains.js';
 import { SENSITIVE_VALUES_JS } from './page-scripts.js';
 import type { ProfileSettings, ProfileStore } from './profiles.js';
@@ -36,6 +38,10 @@ export interface RunBrowser {
   blockedHosts: string[];
   /** Values that must never appear in tool output for the rest of the run (filled secrets, password fields). */
   readonly secrets: Set<string>;
+  /** Console and network activity of every tab, for the `devtools` tool. */
+  readonly devtools: DevtoolsLog;
+  /** The tab being recorded by `record_start`, until `record_stop` (or the run ends). */
+  recording?: ActiveRecording;
 }
 
 export interface EngineOptions {
@@ -141,8 +147,10 @@ export class BrowserEngine {
       ownedPages.add(page);
       const rb: RunBrowser = {
         runId: id.runId, orgId: id.orgId, agentId: id.agentId, profileId: profile.id, profileDir: dir,
-        context, browser, ownedPages, page, blockedHosts: [], secrets: new Set(),
+        context, browser, ownedPages, page, blockedHosts: [], secrets: new Set(), devtools: newDevtoolsLog(),
       };
+      const now = () => this.kernel.clock.now();
+      watchPage(rb.devtools, page, now);
       await this.restoreCookies(rb, profile);
       if (profile.domainAllowlist.length > 0) await this.installNavigationGuard(rb);
       context.on('page', (p) => {
@@ -153,6 +161,7 @@ export class BrowserEngine {
         }
         // Popups / target=_blank become the active tab so the agent follows the flow.
         const previous = rb.page;
+        watchPage(rb.devtools, p, now);
         rb.ownedPages.add(p);
         rb.page = p;
         // A popup that only turns into one of Chrome's own pages after opening goes too, and focus returns.
@@ -185,6 +194,11 @@ export class BrowserEngine {
       this.profiles.releaseLease(id.orgId, profile.id, id.runId);
       throw e;
     }
+  }
+
+  /** The agent's browser profile (created on first use), without launching a browser. */
+  profileFor(orgId: string, agentId: string): BrowserProfile {
+    return this.profiles.ensure(orgId, agentId);
   }
 
   /** Engine / headed / 1Password settings of the run's profile. */
@@ -340,6 +354,9 @@ export class BrowserEngine {
     const rb = this.runs.get(runId);
     if (!rb) return;
     this.runs.delete(runId);
+    // A recording still running when the run ends is finished, so its video is complete on disk.
+    if (rb.recording) await withTimeout(finishRecording(rb.recording), step, 'saving the recording').catch(() => {});
+    rb.recording = undefined;
     let sealed = false;
     try {
       await withTimeout(this.flushCookies(rb), step, 'saving the cookie jar');

@@ -25,8 +25,10 @@ class Conductor < Formula
         conductor install
       The LaunchAgent records the versioned Cellar paths of both.
 
-      Agents need Playwright's Chromium for browser work. `conductor doctor`
-      reports whether it is present and prints the command that installs it.
+      `conductor install` also downloads the agent browser (Playwright's
+      Chromium and the ffmpeg it records and renders video with) on first run.
+      Optional: `brew install ffmpeg` lets content agents export MP4 and
+      post-produce video. `conductor doctor` checks both.
     EOS
   end
 

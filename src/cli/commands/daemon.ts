@@ -78,18 +78,43 @@ async function installHeadless(ctx: Ctx, out: string | undefined): Promise<void>
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-async function install(ctx: Ctx, opts: { port?: number; load: boolean; headless: boolean; out?: string }): Promise<void> {
+/** Downloading Chromium and its ffmpeg can take a while on a slow connection. */
+const BROWSER_INSTALL_TIMEOUT_MS = 15 * 60_000;
+
+/**
+ * Every agent gets a browser that can record itself and render video, with no setup: make sure
+ * Playwright's Chromium and the ffmpeg it records with are installed. A failure only warns —
+ * the daemon still installs, and `conductor doctor` keeps pointing at the fix.
+ */
+async function ensureBrowserRuntime(ctx: Ctx): Promise<'present' | 'installed' | 'failed'> {
+  const chromium = await ctx.deps.chromiumPath();
+  if (chromium && ctx.deps.fs.exists(chromium) && ctx.deps.playwrightFfmpegPath()) return 'present';
+  const cli = join(ctx.deps.projectRoot, 'node_modules', 'playwright', 'cli.js');
+  const fix = `(cd ${ctx.deps.projectRoot} && npx playwright install chromium ffmpeg)`;
+  if (!ctx.deps.fs.exists(cli)) {
+    ctx.warn(`Playwright is missing from ${ctx.deps.projectRoot}; agents cannot use the browser until it is installed: ${fix}`);
+    return 'failed';
+  }
+  if (!ctx.json) ctx.note('Installing the agent browser (Playwright Chromium and ffmpeg for recording and rendering)…');
+  const r = await ctx.deps.exec(ctx.deps.nodePath, [cli, 'install', 'chromium', 'ffmpeg'], { timeoutMs: BROWSER_INSTALL_TIMEOUT_MS });
+  if (r.code === 0) return 'installed';
+  ctx.warn(`could not install the agent browser (${(r.stderr || r.stdout).trim().split('\n').pop() ?? `exit ${r.code}`}). Install it later with: ${fix}`);
+  return 'failed';
+}
+
+async function install(ctx: Ctx, opts: { port?: number; load: boolean; headless: boolean; out?: string; browser: boolean }): Promise<void> {
   if (opts.port !== undefined) ctx.globals.url = `http://127.0.0.1:${opts.port}`;
   if (opts.headless) return installHeadless(ctx, opts.out);
 
   const { entry, dev } = daemonEntry(ctx);
   ctx.deps.fs.mkdirp(ctx.home);
+  const browser = opts.browser ? await ensureBrowserRuntime(ctx) : 'skipped';
   const result = await ctx.deps.launchd.installLaunchAgent({ home: ctx.home, entry, nodePath: ctx.deps.nodePath, logDir: ctx.logDir, port: opts.port, load: opts.load });
   // Remember a non-default port so later commands find the daemon without --url.
   if (opts.port !== undefined) ctx.saveConfig({ url: ctx.baseUrl });
 
   const ready = result.loaded ? await waitForHealth(ctx) : null;
-  const data = { ...result, entry, devEntry: dev, url: ctx.baseUrl, ready: ready !== null, readyMs: ready?.waitedMs ?? null, version: ready?.health.version ?? null };
+  const data = { ...result, entry, devEntry: dev, browser, url: ctx.baseUrl, ready: ready !== null, readyMs: ready?.waitedMs ?? null, version: ready?.health.version ?? null };
   if (ctx.json) {
     ctx.printJson(data);
   } else {
@@ -165,10 +190,11 @@ export function daemonCommands(program: Command, deps: CliDeps): void {
     .option('--port <n>', 'port for the API and web UI (default 7420)')
     .option('--no-load', 'write the plist but do not load it')
     .option('--headless', 'print the LaunchDaemon plist and sudo steps for boot-without-login instead of installing')
+    .option('--no-browser', 'do not install the agent browser (Playwright Chromium and ffmpeg)')
     .option('--out <file>', 'with --headless: write the plist to this file')
     .action(action(deps, (ctx, _args, opts) => {
       if (str(opts, 'out') && !flag(opts, 'headless')) throw new UsageError('--out only applies to --headless');
-      return install(ctx, { port: num(opts, 'port', { int: true, min: 1, max: 65_535 }), load: opts.load !== false, headless: flag(opts, 'headless'), out: str(opts, 'out') });
+      return install(ctx, { port: num(opts, 'port', { int: true, min: 1, max: 65_535 }), load: opts.load !== false, headless: flag(opts, 'headless'), out: str(opts, 'out'), browser: opts.browser !== false });
     }));
 
   program

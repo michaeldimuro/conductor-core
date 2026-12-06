@@ -3,6 +3,9 @@ import { basename, dirname, extname, join, sep } from 'node:path';
 import { errorMessage } from '../shared/errors.js';
 import type { Call } from './tool-runtime.js';
 
+/** What saving an artifact needs from a tool call (tools that run without the agent's browser pass just these). */
+export type ArtifactCall = Pick<Call, 'ctx' | 'env'>;
+
 /** Larger downloads stay in the run workspace only. */
 export const MAX_ARTIFACT_BYTES = 100 * 1024 * 1024;
 
@@ -25,7 +28,7 @@ const safeName = (raw: string): string => {
  * to that issue's comment attachments and outlive the run workspace; a run
  * without an issue uses `artifacts/<runId>/`. Always inside the caller's org.
  */
-function artifactPath(c: Call, name: string): string {
+function artifactPath(c: ArtifactCall, name: string): string {
   const { paths } = c.env.kernel;
   const org = c.env.org.getOrg(c.ctx.orgId);
   const scope = c.ctx.issueId ?? c.ctx.runId;
@@ -45,7 +48,7 @@ function artifactPath(c: Call, name: string): string {
  * artifact. Best effort: a failure here is logged and never fails the tool
  * call — the agent still has the image / the file in its workspace.
  */
-export function saveArtifact(c: Call, name: string, source: { data: Buffer } | { file: string }): SavedArtifact | null {
+export function saveArtifact(c: ArtifactCall, name: string, source: { data: Buffer } | { file: string }): SavedArtifact | null {
   try {
     const bytes = 'data' in source ? source.data.length : statSync(source.file).size;
     if (bytes > MAX_ARTIFACT_BYTES) return null;

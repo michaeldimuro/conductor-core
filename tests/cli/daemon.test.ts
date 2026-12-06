@@ -59,6 +59,33 @@ describe('install', () => {
     expect(none.launchd.install).not.toHaveBeenCalled();
   });
 
+  it('installs the agent browser (Chromium + ffmpeg) when missing, and only warns when that fails', async () => {
+    const CLI = '/fake/project/node_modules/playwright/cli.js';
+    // Already present: nothing is downloaded.
+    const present = harness({ files: { [BUILD]: '', [CLI]: '' } });
+    expect((await present.run('--json', 'install', '--no-load')).json()).toMatchObject({ browser: 'present' });
+    expect(present.execCalls.filter((c) => c.command === '/fake/bin/node')).toEqual([]);
+
+    // Missing ffmpeg: Playwright's own installer runs with the daemon's node.
+    const missing = harness({ files: { [BUILD]: '', [CLI]: '' }, pwFfmpeg: null, exec: (cmd) => (cmd === '/fake/bin/node' ? ok('') : undefined) });
+    const r = await missing.run('--json', 'install', '--no-load');
+    expect(r.json()).toMatchObject({ browser: 'installed' });
+    expect(missing.execCalls).toContainEqual({ command: '/fake/bin/node', args: [CLI, 'install', 'chromium', 'ffmpeg'] });
+
+    // A failed download does not stop the install.
+    const offline = harness({ files: { [BUILD]: '', [CLI]: '' }, chromium: null, exec: (cmd) => (cmd === '/fake/bin/node' ? { code: 1, stdout: '', stderr: 'getaddrinfo ENOTFOUND' } : undefined) });
+    const f = await offline.run('install', '--no-load');
+    expect(f.code).toBe(0);
+    expect(f.stderr).toContain('could not install the agent browser (getaddrinfo ENOTFOUND)');
+    expect(f.stderr).toContain('npx playwright install chromium ffmpeg');
+    expect(offline.launchd.install).toHaveBeenCalled();
+
+    // --no-browser skips it entirely.
+    const skip = harness({ files: { [BUILD]: '' }, chromium: null });
+    expect((await skip.run('--json', 'install', '--no-load', '--no-browser')).json()).toMatchObject({ browser: 'skipped' });
+    expect(skip.execCalls).toEqual([]);
+  });
+
   it('--headless prints the LaunchDaemon plist and sudo steps without installing anything', async () => {
     const h = harness({ files: { [BUILD]: '' } });
     const r = await h.run('install', '--headless');

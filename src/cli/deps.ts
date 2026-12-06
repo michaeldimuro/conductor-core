@@ -7,6 +7,7 @@ import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { ConductorClient, type ClientOptions } from '../api/client.js';
 import * as launchd from '../daemon/launchd.js';
+import { findBundledFfmpeg } from '../browser/encoders.js';
 
 export interface ExecResult {
   /** Process exit code; 127 when the binary does not exist. */
@@ -57,6 +58,8 @@ export interface CliDeps {
   editText(initial: string, fileName?: string): Promise<string>;
   /** Path of the Playwright-managed Chromium binary, or null when unknown. */
   chromiumPath(): Promise<string | null>;
+  /** Playwright's bundled ffmpeg (browser recordings and video renders need it), or null when not installed. */
+  playwrightFfmpegPath(): string | null;
   sleep(ms: number): Promise<void>;
   now(): number;
   /** Aborted on Ctrl-C: ends `logs -f` and other follow loops. */
@@ -173,6 +176,7 @@ export function defaultDeps(): CliDeps {
     createClient: (opts) => new ConductorClient(opts),
     fs: nodeFs,
     launchd,
+    playwrightFfmpegPath: () => findBundledFfmpeg(),
     exec: run,
     prompt,
     readStdin,

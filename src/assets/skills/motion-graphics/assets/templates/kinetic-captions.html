@@ -1,0 +1,38 @@
+<!doctype html>
+<!--
+  Kinetic captions over a background (a screenshot, a brand colour, or a transparent-looking chroma for compositing).
+  Each .cap shows from data-start to data-end (ms). Timing comes from the script below, driven by window.conductorRender,
+  so captions land on exact frames; keep data-* in step with the voice-over or the SRT you ship.
+  Render: render_video { source: "kinetic-captions.html", width: 1080, height: 1920, durationMs: 8000, fps: 30 }
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --w: 1080px; --h: 1920px; }
+  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: #111827 center / cover no-repeat;
+               font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .cap { position: absolute; left: 80px; right: 80px; bottom: 420px; text-align: center; color: #fff; font-size: 76px; font-weight: 800; line-height: 1.12;
+         text-shadow: 0 6px 24px rgba(0, 0, 0, .55); opacity: 0; transform: translateY(30px) scale(.96); transition: none; }
+  .cap em { font-style: normal; color: #a5b4fc; }
+</style>
+</head>
+<body>
+  <div class="cap" data-start="300" data-end="2600">Short line, <em>one key word</em></div>
+  <div class="cap" data-start="2700" data-end="5200">Second idea, under eight words</div>
+  <div class="cap" data-start="5300" data-end="7800">Close with the <em>call to action</em></div>
+<script>
+  // Frame-exact caption timing with a 250 ms ease in and out.
+  const caps = [...document.querySelectorAll('.cap')].map((el) => ({ el, start: +el.dataset.start, end: +el.dataset.end }));
+  const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  window.conductorRender = (ms) => {
+    for (const c of caps) {
+      const k = Math.min(ease((ms - c.start) / 250), ease((c.end - ms) / 250));
+      c.el.style.opacity = String(Math.max(0, k));
+      c.el.style.transform = `translateY(${(1 - Math.max(0, k)) * 30}px) scale(${0.96 + 0.04 * Math.max(0, k)})`;
+    }
+  };
+  window.conductorRender(0);
+</script>
+</body>
+</html>

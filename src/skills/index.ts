@@ -12,6 +12,7 @@ import { recordReview, recordUsage, retireStale } from './adapt.js';
 import { addEvalCase, evalCasesOf, removeEvalCase } from './eval-cases.js';
 import { createToolProvider } from './tools.js';
 import { consolidateSkills } from './consolidate.js';
+import { syncBundledSkills, type BundledSyncResult } from './bundled.js';
 
 export type { SkillDeps } from './store.js';
 export { scanFiles, scanSkillDir, hasBlockingFinding, type ScanFinding } from './scan.js';
@@ -20,6 +21,7 @@ export { SKILLS_GITIGNORE } from './git.js';
 export { SKILLS_PROVIDER_ID } from './tools.js';
 export { isImported } from './store.js';
 export { EVAL_CASE_FILES } from './eval-cases.js';
+export { BUNDLED_SOURCE, bundledSkillsDir, isBundled, type BundledSyncResult } from './bundled.js';
 
 export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordReview' | 'evalCases' | 'addEvalCase' | 'removeEvalCase' | 'consolidate'>> & {
   /** The runtime provides the sandboxed eval runner once it exists. */
@@ -28,6 +30,8 @@ export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordRe
   loadedSkills(runId: string): string[];
   /** Drop the loaded-skills entry of a run that will never report usage. */
   forgetRun(runId: string): void;
+  /** Install / update the skills that ship with Conductor (global scope). Run once at daemon start. */
+  syncBundled(root?: string): Promise<BundledSyncResult>;
   /** Unsubscribe from the bus. */
   dispose(): void;
 };
@@ -83,6 +87,7 @@ export function createSkillService(kernel: Kernel, deps: SkillDeps): SkillsConte
     },
     loadedSkills: (runId) => [...(ctx.loaded.get(runId) ?? [])],
     forgetRun: (runId) => void ctx.loaded.delete(runId),
+    syncBundled: (root) => syncBundledSkills(ctx, root),
     dispose: () => void off(),
   };
 }

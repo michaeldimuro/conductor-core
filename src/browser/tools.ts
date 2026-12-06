@@ -12,7 +12,10 @@ import type { RunBrowser } from './engine.js';
 import { ATTRIBUTES_JS, LINKS_JS, MARK_SECRET_JS, SECRET_FIELDS_SELECTOR, TABLES_JS } from './page-scripts.js';
 import { touchesSensitiveDomain } from './sensitive.js';
 import type { TakeoverManager } from './takeover.js';
-import { EVALUATE_TIMEOUT_MS, isToolName, TOOL_TIMEOUT_MS, toolDefs, type ToolName } from './tool-defs.js';
+import { devtoolsTool } from './devtools.js';
+import { recordingHandlers } from './recording.js';
+import { renderVideo } from './render.js';
+import { EVALUATE_TIMEOUT_MS, isToolName, RENDER_TIMEOUT_MS, TOOL_TIMEOUT_MS, toolDefs, type ToolName } from './tool-defs.js';
 import {
   actAndSettle, afterAction, errorResult, failure, gateElementAction, hasTarget, locate, locateField, pageResult, parseArgs,
   publicUrl, runAgentScript, safeFileName, workspaceFile, workspaceRelative, type Call, type ToolEnv,
@@ -29,7 +32,10 @@ function artifactOf(c: Call, file: string): { artifact?: string; attach?: string
 
 const agentActor = (c: Call) => ({ kind: 'agent' as const, id: c.ctx.agentId, runId: c.ctx.runId });
 
-const handlers: Record<Exclude<ToolName, 'request_human' | 'restart'>, Handler> = {
+const handlers: Record<Exclude<ToolName, 'request_human' | 'restart' | 'render_video'>, Handler> = {
+  ...recordingHandlers,
+  devtools: devtoolsTool,
+
   async navigate(c, args) {
     const a = parseArgs('navigate', args);
     const check = checkNavigation(a.url, c.env.engine.profileOf(c.rb).domainAllowlist);
@@ -305,7 +311,7 @@ async function timedOut(env: ToolEnv, ctx: ToolCallContext, rb: RunBrowser, tool
 export function createToolProvider(env: ToolEnv, takeover: TakeoverManager): BuiltinToolProvider {
   return {
     id: 'conductor-browser',
-    description: 'A real Chromium with persistent logins: navigate, read, click, type, download/upload, and ask a human to take over for logins, MFA or CAPTCHAs.',
+    description: 'A real Chromium with persistent logins: navigate, read, click, type, download/upload, record the tab to video, inspect it with DevTools panels, render HTML animations to video, and ask a human to take over for logins, MFA or CAPTCHAs.',
     tools(ctx: ToolCallContext): ToolDef[] {
       return toolDefs(ctx.autonomyLevel);
     },
@@ -326,6 +332,15 @@ export function createToolProvider(env: ToolEnv, takeover: TakeoverManager): Bui
         if (lock) return errorResult(lock);
         if (tool === 'request_human') return await takeover.requestHuman(ctx, parseArgs('request_human', args).reason);
         parseArgs(tool, args); // reject bad input before launching a browser
+        // Renders run in a browser of their own: the agent's logged-in browser is not needed (or launched).
+        if (tool === 'render_video') {
+          try {
+            return await withTimeout(renderVideo(env, ctx, args), RENDER_TIMEOUT_MS, tool);
+          } catch (e) {
+            if (e instanceof TimeoutError) return errorResult(`render_video did not finish within ${RENDER_TIMEOUT_MS / 60_000} minutes: render shorter segments (or fewer fps) and join them in post-production.`);
+            throw e;
+          }
+        }
         const identity = { orgId: ctx.orgId, agentId: ctx.agentId, runId: ctx.runId };
         if (tool === 'restart') {
           // Bounded: a stuck browser is killed rather than waited on. Logins persist in the profile.

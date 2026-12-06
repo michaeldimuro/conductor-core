@@ -66,7 +66,7 @@ describe('org templates (core use case 1)', () => {
       expect(leadNode.agent).toMatchObject({ autonomyLevel: 3, heartbeatCron: '*/30 * * * *', reportsTo: ceo.agent.id });
       expect(org.leadOf(acme.id, leadNode.department.id)?.id).toBe(leadNode.agent.id);
       expect(leadNode.reports.length).toBeGreaterThanOrEqual(1);
-      expect(leadNode.reports.length).toBeLessThanOrEqual(2);
+      expect(leadNode.reports.length).toBeLessThanOrEqual(3);
       for (const s of leadNode.reports) {
         expect(s.agent).toMatchObject({ heartbeatCron: '0 * * * *', reportsTo: leadNode.agent.id, deptId: leadNode.department.id });
         expect(s.agent.autonomyLevel).toBeLessThan(3);
@@ -87,6 +87,22 @@ describe('org templates (core use case 1)', () => {
     expect(k.db.select().from(goals).where(eq(goals.orgId, acme.id)).all().length).toBeGreaterThanOrEqual(1);
     // "Under 5 minutes end to end" — the call itself is milliseconds.
     expect(elapsedMs).toBeLessThan(2000);
+  });
+
+  it('gives the content creators the bundled production skills and ffmpeg-if-available rules', () => {
+    for (const id of ['saas-startup', 'content-studio']) {
+      const t = org.listTemplates().find((x) => x.id === id)!;
+      const creator = t.departments.flatMap((d) => d.agents).find((a) => a.role === 'Content Creator');
+      expect(creator, id).toBeDefined();
+      expect(creator!.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production']);
+      expect(creator!.backstory).toContain('record_start');
+      expect(creator!.backstory).toContain('render_video');
+      expect(creator!.backstory).toMatch(/only if they are installed and available/);
+      expect(creator!.backstory!.length).toBeLessThanOrEqual(8000);
+    }
+    const acme = org.createFromTemplate('saas-startup', { name: 'Acme' }, OWNER);
+    const rowan = org.listAgents(acme.id).find((a) => a.role === 'Content Creator')!;
+    expect(rowan.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production']);
   });
 
   it('creates every template, and the same template twice without collisions', () => {

@@ -84,6 +84,9 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const utility = createUtilityModel(kernel, { budgets: governance.budgets });
   const embedder = createEmbedder(kernel);
   const skills = createSkillService(kernel, { org, approvals: governance.approvals, utility });
+  // Skills that ship with the install (browser video capture, motion graphics, post-production…).
+  const bundled = await skills.syncBundled();
+  if (bundled.created.length + bundled.updated.length > 0) kernel.log.info(bundled, 'bundled skills installed');
   const memory = createMemoryService(kernel, { utility, embedder, skills, work, org });
   org.setImportDeps({ skills, memory });
 

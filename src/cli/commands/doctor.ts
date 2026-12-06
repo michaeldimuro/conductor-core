@@ -240,7 +240,16 @@ export async function runDoctor(ctx: Ctx, opts: { fix: boolean }): Promise<Check
   const chromium = await deps.chromiumPath();
   checks.push(chromium && deps.fs.exists(chromium)
     ? { id: 'browser', label: 'Playwright Chromium', status: 'ok', detail: chromium }
-    : { id: 'browser', label: 'Playwright Chromium', status: 'warn', detail: 'not installed; agents cannot use the browser', fix: `(cd ${deps.projectRoot} && npx playwright install chromium)` });
+    : { id: 'browser', label: 'Playwright Chromium', status: 'warn', detail: 'not installed; agents cannot use the browser', fix: `(cd ${deps.projectRoot} && npx playwright install chromium ffmpeg)` });
+  const pwFfmpeg = deps.playwrightFfmpegPath();
+  const sysFfmpeg = await deps.exec('ffmpeg', ['-version'], { timeoutMs: 8000 });
+  const ffmpegVersion = firstLine(sysFfmpeg.stdout).split(/\s+/)[2];
+  const post = sysFfmpeg.code === 0
+    ? `system ffmpeg${ffmpegVersion ? ` ${ffmpegVersion}` : ''} for post-production and MP4`
+    : 'no system ffmpeg: renders are WebM and post-production is skipped (optional: brew install ffmpeg)';
+  checks.push(pwFfmpeg
+    ? { id: 'video', label: 'browser video', status: 'ok', detail: `recording and rendering ready; ${post}` }
+    : { id: 'video', label: 'browser video', status: 'warn', detail: 'Playwright\'s ffmpeg is missing; agents cannot record the browser or render video', fix: `(cd ${deps.projectRoot} && npx playwright install chromium ffmpeg)` });
 
   const git = await deps.exec('git', ['--version'], { timeoutMs: 8000 });
   checks.push(git.code === 0

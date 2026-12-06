@@ -7,6 +7,9 @@ const selector = z.string().min(1).max(2000).describe('CSS (or Playwright) selec
 const target = { ref: ref.optional(), selector: selector.optional() };
 const workspacePath = z.string().min(1).max(1000);
 
+/** Ceiling on one render_video call's frame count (2 minutes at 30 fps). */
+export const MAX_RENDER_FRAMES = 3600;
+
 export const schemas = {
   navigate: z.strictObject({
     url: z.string().min(1).max(4000).describe('Absolute http(s) URL.'),
@@ -62,6 +65,34 @@ export const schemas = {
     field: z.string().min(1).max(2000).describe('The input to fill: an element ref from `snapshot` or a CSS selector.'),
     secret_ref: z.string().min(1).max(500).describe('Secret reference: org/<org>/… from the secret store, or a 1Password reference op://<vault>/<item>/<field> when the owner allowed that vault. The value is never shown to you.'),
   }),
+  record_start: z.strictObject({
+    path: workspacePath.optional().describe('Where to save the video, relative to the run workspace. Defaults to recordings/recording-<time>.webm.'),
+    width: z.number().int().min(320).max(3840).optional().describe('Video width in pixels (default: the tab\'s viewport width).'),
+    height: z.number().int().min(240).max(2160).optional().describe('Video height in pixels (default: the tab\'s viewport height).'),
+    fps: z.number().int().min(5).max(60).default(25),
+    annotate: z.boolean().default(true).describe('Draw a pointer and a highlight on every click and keystroke, so viewers can follow the walkthrough.'),
+  }),
+  record_chapter: z.strictObject({
+    title: z.string().trim().min(1).max(120).describe('Title card shown over the page in the recording, e.g. "Step 2 · Review the report".'),
+    description: z.string().trim().max(300).optional(),
+    durationMs: z.number().int().min(500).max(10_000).default(2000),
+  }),
+  record_stop: z.strictObject({}),
+  devtools: z.strictObject({
+    panel: z.enum(['console', 'network', 'performance']).describe('console: messages and uncaught errors; network: finished and failed requests; performance: Chrome metrics and page timings of the active tab.'),
+    filter: z.string().max(200).optional().describe('Only entries whose text, URL, type or status contains this (case-insensitive).'),
+    limit: z.number().int().min(1).max(500).default(100).describe('Most recent entries to return.'),
+    clear: z.boolean().default(false).describe('Empty the panel after reading, so the next read shows only new entries.'),
+  }),
+  render_video: z.strictObject({
+    source: workspacePath.describe('HTML file in the run workspace to render (it can load images, fonts, CSS and scripts next to it).'),
+    width: z.number().int().min(64).max(3840).multipleOf(2).describe('Frame width in pixels (even). 1080 for 1:1, 4:5 and 9:16; 1920 for 16:9.'),
+    height: z.number().int().min(64).max(3840).multipleOf(2).describe('Frame height in pixels (even). 1080 (1:1), 1350 (4:5), 1920 (9:16), 1080 (16:9).'),
+    durationMs: z.number().int().min(100).max(120_000),
+    fps: z.number().int().min(1).max(60).default(30),
+    format: z.enum(['mp4', 'webm', 'png-frames']).default('mp4').describe('mp4 (H.264) needs ffmpeg on this machine; without it the video is written as WebM. png-frames writes one PNG per frame.'),
+    path: workspacePath.optional().describe('Output file (or folder for png-frames), relative to the run workspace. Defaults to renders/<source name>-<width>x<height>.<ext>.'),
+  }).refine((a) => (a.durationMs / 1000) * a.fps <= MAX_RENDER_FRAMES, { message: `durationMs × fps is more than ${MAX_RENDER_FRAMES} frames: render in shorter segments and join them in post-production` }),
   restart: z.strictObject({}),
   request_human: z.strictObject({
     reason: z.string().trim().min(1).max(500).describe('What the human needs to do (log in, MFA code, CAPTCHA, consent…).'),
@@ -75,6 +106,8 @@ export type ToolArgs<K extends ToolName> = z.infer<(typeof schemas)[K]>;
 export const EVALUATE_TIMEOUT_MS = 90_000;
 /** Ceiling on any other browser tool call (navigate, click, download…). */
 export const TOOL_TIMEOUT_MS = 180_000;
+/** Ceiling on one render_video call (frame capture plus encoding). */
+export const RENDER_TIMEOUT_MS = 15 * 60_000;
 
 const TARGET_NOTE = ' Identify the element with `ref` (from snapshot) or `selector`.';
 
@@ -90,6 +123,11 @@ const META: Record<ToolName, { risk: ToolRisk; description: string }> = {
   upload: { risk: 'external_write', description: `Attach workspace files to a file input.${TARGET_NOTE}` },
   tabs: { risk: 'external_read', description: 'List, open, switch or close browser tabs.' },
   evaluate: { risk: 'high', description: `Run JavaScript in the page. Policy-gated: autonomy level 2+, and always needs approval on sensitive domains. A script must finish within ${EVALUATE_TIMEOUT_MS / 1000}s or it is stopped and its tab replaced: keep each call to one small batch, and give every fetch its own timeout (\`signal: AbortSignal.timeout(15000)\`).` },
+  record_start: { risk: 'external_read', description: 'Start recording the active tab to a video file (headless; no screen-recording permission needed). Then drive the page with the other tools, add title cards with record_chapter, and finish with record_stop. Use this for product walkthroughs instead of screencapture or ffmpeg screen capture, which cannot see this browser.' },
+  record_chapter: { risk: 'external_read', description: 'While recording: show a title card (and optional description) over the page, to narrate the steps of a walkthrough.' },
+  record_stop: { risk: 'external_read', description: 'Stop the recording and save the WebM video in the run workspace. Also kept as a run artifact you can attach to your result comment.' },
+  devtools: { risk: 'external_read', description: 'Chrome DevTools panels for this browser: console messages and page errors, network requests (status, type, timing, failures), and performance metrics of the active tab. Use it to debug pages or verify what a page loaded.' },
+  render_video: { risk: 'write', description: 'Render an HTML animation from the run workspace into a video, frame by frame and in deterministic time: CSS animations and transitions, Web Animations, timers and requestAnimationFrame are all stepped to each frame (define window.conductorRender(ms) for anything else, e.g. canvas). Use it for motion graphics, animated screenshots, title cards and captioned explainers. Runs in a fresh browser, not your logged-in one.' },
   restart: { risk: 'external_read', description: 'Close and relaunch your browser on the same profile (logins are kept). Use it when browser tools keep timing out, a page stops responding, or the browser is in a state you cannot get out of. Then navigate again.' },
   fill_secret: { risk: 'external_write', description: 'Fill a credential into a field by secret reference. You never see the value; only the reference is recorded.' },
   request_human: { risk: 'write', description: 'Ask the owner to take over this browser tab (login, MFA, CAPTCHA, consent). Pauses the run until they hand control back; then continue from the same page.' },

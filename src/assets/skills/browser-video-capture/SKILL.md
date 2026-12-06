@@ -1,0 +1,35 @@
+---
+name: browser-video-capture
+description: Record a product walkthrough, demo or screen capture of a web app or website as video, using the conductor-browser recording tools (Playwright, headless, no screen-recording permission). Use whenever a brief asks for real UI footage, a screencast, a walkthrough or "a video of the app".
+---
+
+## When to use
+
+Any time you need genuine footage of a web page or web app: product walkthroughs, feature demos, bug reproductions, before/after clips, B-roll for an explainer. The footage comes from Conductor's own browser, so it shows exactly what the browser rendered, including pages you are logged in to.
+
+## Never do this
+
+- Do **not** use `screencapture`, `ffmpeg -f avfoundation`, `ffmpeg -f x11grab`, `gdigrab` or any other desktop capture. Conductor's browser is headless: it never appears on the screen, so desktop capture shows the wrong thing, and it also needs a macOS Screen Recording permission that agents do not have. Those commands fail with "could not create image from display" or "Invalid device index".
+- Do not fake a walkthrough by panning over a still screenshot and calling it a recording. If real footage is impossible, say so; an animated screenshot is fine when it is labelled as one (see the `motion-graphics` skill).
+
+## Steps
+
+1. **Plan the shot list first**: the pages, the clicks and the order, the story each step tells, and the target length. Keep each step short (2–6 s on screen).
+2. **Get to the starting state before recording.** Navigate, sign in (`fill_secret`, or `request_human` for magic links, MFA or CAPTCHAs), dismiss cookie banners, and close anything that should not be on camera. Recording the login itself is rarely wanted.
+3. **Use safe data only.** Use demo workspaces and sample records. Never record real customer, candidate or personal data, secrets, tokens or the owner's inbox. Check every screen before you start.
+4. **Start recording**: `conductor-browser__record_start` with a workspace `path` ending in `.webm` (for example `recordings/<brief>-walkthrough.webm`). Size: leave `width`/`height` empty to match the tab (1280×800). For vertical or square platforms, record at the tab size and crop in post-production; that keeps the page layout real. Keep `annotate: true` so the pointer and click highlights are visible.
+5. **Drive the page** with `navigate`, `click`, `type`, `select` and the other tools, at a human pace. Use `record_chapter` to show a title card before each step ("Step 2 · Review the report"); it stays on screen for its `durationMs`. Take a `snapshot` whenever you need fresh element refs (snapshots do not show in the video).
+6. **Stop recording** with `record_stop`. The result gives the workspace path, the size and the run artifact path. Only the tab that was active at `record_start` is recorded: do not switch tabs mid-recording. If you need two tabs, make two recordings.
+7. **Check the footage.** Grab a few frames (`ffmpeg -ss 2 -i in.webm -frames:v 1 check.png` when ffmpeg is installed, or re-screenshot the page) and look for exposed data, error toasts and loading spinners. Re-record rather than ship a flawed take.
+8. **Post-produce** with the `video-post-production` skill: trim, platform crops, captions, MP4. If ffmpeg is not installed, deliver the WebM as it is and say that it was not post-produced.
+9. **Deliver**: attach the video artifact(s) to the issue with a manifest giving each file, its dimensions, its duration, the tool (`conductor-browser record_start`) and what was recorded.
+
+## Debugging a page while recording
+
+`conductor-browser__devtools` shows the console (messages and uncaught errors), the network log (status codes, failed requests, timings) and performance metrics for the browser. Check it when a page looks broken on camera, before you re-record.
+
+## Verify
+
+- The video was produced by `record_start` / `record_stop`, not by desktop capture.
+- No real personal data, secrets or unrelated tabs appear in any frame.
+- Every claim in the captions or chapters matches what the footage shows.

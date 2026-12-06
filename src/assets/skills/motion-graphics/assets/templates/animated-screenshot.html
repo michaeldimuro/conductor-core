@@ -1,0 +1,44 @@
+<!doctype html>
+<!--
+  Animated screenshot: slow push-in on a real screenshot, one highlight box + caption per step.
+  Render: render_video { source: "animated-screenshot.html", width: 1080, height: 1350, durationMs: 9000, fps: 30 }
+  Edit: the <img> src, the canvas size (--w/--h), and each .step (position, size, timing via --at in ms).
+  Label honestly: this is an animated screenshot, not a screen recording.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --w: 1080px; --h: 1350px; --brand: #4f46e5; --ink: #0f172a; --paper: #f8fafc; --step: 2600ms; }
+  html, body { margin: 0; width: var(--w); height: var(--h); overflow: hidden; background: var(--paper); font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  .stage { position: absolute; inset: 120px 60px 300px; border-radius: 28px; overflow: hidden; box-shadow: 0 30px 80px rgba(15, 23, 42, .25); background: #fff; }
+  .shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; transform-origin: 30% 20%;
+          animation: push 9000ms cubic-bezier(.25, .1, .25, 1) both; }
+  @keyframes push { from { transform: scale(1); } to { transform: scale(1.12); } }
+
+  .box { position: absolute; border: 6px solid var(--brand); border-radius: 18px; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .35);
+         opacity: 0; animation: box var(--step) cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--at); }
+  @keyframes box { 0% { opacity: 0; transform: scale(1.08); } 15%, 85% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+
+  .caption { position: absolute; left: 60px; right: 60px; bottom: 90px; color: var(--ink); font-size: 54px; font-weight: 700; line-height: 1.15;
+             opacity: 0; animation: cap var(--step) cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--at); }
+  .caption small { display: block; margin-top: 14px; font-size: 32px; font-weight: 500; color: #475569; }
+  @keyframes cap { 0% { opacity: 0; transform: translateY(24px); } 12%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
+
+  .label { position: absolute; top: 44px; left: 60px; font-size: 26px; letter-spacing: .08em; text-transform: uppercase; color: #64748b; }
+</style>
+</head>
+<body>
+  <div class="label">Product tour · screenshot</div>
+  <div class="stage">
+    <img class="shot" src="screenshot.png" alt="">
+    <!-- Highlight boxes: position relative to the stage. --at = when the step starts. -->
+    <div class="box" style="--at: 400ms; left: 6%; top: 10%; width: 40%; height: 18%"></div>
+    <div class="box" style="--at: 3200ms; left: 52%; top: 34%; width: 40%; height: 26%"></div>
+    <div class="box" style="--at: 6000ms; left: 8%; top: 64%; width: 84%; height: 20%"></div>
+  </div>
+  <div class="caption" style="--at: 400ms">Step one headline<small>One short supporting line.</small></div>
+  <div class="caption" style="--at: 3200ms">Step two headline<small>One short supporting line.</small></div>
+  <div class="caption" style="--at: 6000ms">Step three headline<small>One short supporting line.</small></div>
+</body>
+</html>

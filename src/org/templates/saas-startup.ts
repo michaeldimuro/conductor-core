@@ -1,4 +1,5 @@
 import type { OrgTemplate } from '../../contracts/org-work.js';
+import { contentCreator } from './content-creator.js';
 import { chief, lead, specialist } from './helpers.js';
 
 const CEO = 'Chief Executive Officer';
@@ -80,6 +81,7 @@ export const saasStartup: OrgTemplate = {
           backstory:
             'An analyst who distrusts vanity metrics. Reports numbers with their source and time window, states confidence honestly, and proposes one concrete experiment per finding.',
         }, MKT),
+        contentCreator('Rowan', MKT, 'Produces the media for Marketing\'s briefs (product walkthroughs, launch videos, social cuts, ad creative and landing visuals) while the Content Marketer owns the copy and strategy.'),
       ],
     },
     {

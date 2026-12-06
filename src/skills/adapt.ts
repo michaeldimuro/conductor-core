@@ -8,6 +8,7 @@ import { errorMessage } from '../shared/errors.js';
 import { parseInput } from './authoring.js';
 import { restoreVersion } from './lifecycle.js';
 import { authorAgentId, isImported, type SkillCtx } from './store.js';
+import { isBundled } from './bundled.js';
 
 export const STALE_AFTER_MS = 60 * 24 * 60 * 60 * 1000;
 /** A draft that never went live (it lost its eval, or was never worth one) is retired after this. */
@@ -291,6 +292,8 @@ export async function retireStale(ctx: SkillCtx, now?: number): Promise<string[]
         o.id !== s.id && o.status === 'active' && o.name === s.name && o.contentHash === s.contentHash && o.orgId === s.orgId && o.source === `promoted:${s.id}` && (s.scope === 'agent' || (s.scope === 'dept' && o.scope === 'org')),
     );
   for (const skill of live) {
+    // Skills that ship with Conductor stay installed however rarely they are used.
+    if (isBundled(skill)) continue;
     const idleSince = skill.lastUsedAt ?? skill.updatedAt;
     const unproven = skill.status === 'draft' && authorAgentId(skill.author) !== null && skill.useCount === 0 && at - skill.updatedAt >= UNPROVEN_DRAFT_AFTER_MS;
     const stale = unproven || at - idleSince >= STALE_AFTER_MS;

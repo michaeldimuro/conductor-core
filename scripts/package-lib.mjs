@@ -15,7 +15,7 @@ export const PKG_IDENTIFIER = 'ai.conductor.pkg';
 export const COMMANDS = ['conductor', 'conductord'];
 
 /** Files a built tree must contain before it can be packaged. */
-export const REQUIRED_BUILD_FILES = ['dist/cli/main.js', 'dist/daemon/main.js', 'dist/adapters/sdk.js', 'ui/dist/index.html'];
+export const REQUIRED_BUILD_FILES = ['dist/cli/main.js', 'dist/daemon/main.js', 'dist/adapters/sdk.js', 'dist/assets/skills/motion-graphics/SKILL.md', 'ui/dist/index.html'];
 
 /** Files the packed tarball must contain for an installed copy to work. */
 export const REQUIRED_PACKED_FILES = ['package.json', 'bin/conductor.mjs', 'bin/conductord.mjs', ...REQUIRED_BUILD_FILES];

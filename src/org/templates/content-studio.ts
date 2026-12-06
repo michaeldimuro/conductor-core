@@ -1,4 +1,5 @@
 import type { OrgTemplate } from '../../contracts/org-work.js';
+import { contentCreator } from './content-creator.js';
 import { chief, lead, specialist } from './helpers.js';
 
 const EIC = 'Editor-in-Chief';
@@ -70,6 +71,7 @@ export const contentStudio: OrgTemplate = {
           backstory:
             'A designer with an editorial eye who works inside the house style. Briefs visuals from the argument of the piece, not as decoration, and exports assets in the sizes each channel needs.',
         }, PRODUCTION),
+        contentCreator('Marlowe', PRODUCTION, 'Turns finished pieces into video: explainers, motion-graphics summaries, social cuts and trailers, built from the piece\'s argument and sources.'),
       ],
     },
     {
