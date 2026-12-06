@@ -57,5 +57,5 @@ Compress for upload limits: raise `-crf` (20–26) or set a bitrate (`-b:v 4M -m
 ## Verify
 
 - `ffprobe` confirms the dimensions, duration, codecs (h264/aac), fps and `yuv420p` for every deliverable.
-- Frames sampled at the start, middle and end look right. Captions are in sync and inside safe areas, and audio peaks at or below −1 dBTP.
+- Frames sampled at the start, middle and end look right when you view them (extract them with `-frames:v 1` and open them): content fills the frame where it should, with no unintended grey or black bars. Captions are in sync and inside safe areas, and audio peaks at or below −1 dBTP.
 - The manifest lists each file with its dimensions, duration, the tools used (record_start / render_video / ffmpeg) and the source files.

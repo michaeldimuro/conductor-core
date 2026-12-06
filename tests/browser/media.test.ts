@@ -32,7 +32,7 @@ describe('conductor-browser media and devtools tools', () => {
   beforeEach(() => {
     h = createHarness();
     org = seedOrg(h.k, 'Acme');
-    ada = seedAgent(h.k, org.id, seedDept(h.k, org.id).id, 'Ada', { autonomyLevel: 1 });
+    ada = seedAgent(h.k, org.id, seedDept(h.k, org.id).id, 'Ada', { autonomyLevel: 2 });
   });
   afterEach(() => h.dispose());
 
@@ -53,11 +53,29 @@ describe('conductor-browser media and devtools tools', () => {
     expect(stopped).toMatchObject({ saved: join('out', 'walkthrough.webm'), format: 'webm' });
     const file = join(ctx.workspacePath, 'out', 'walkthrough.webm');
     expect(statSync(file).size).toBeGreaterThan(1000);
+    expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('1280'); // the tab's own size is back
     expect(existsSync(String(stopped.artifact))).toBe(true);
     expect((await h.call(ctx, 'record_stop')).isError).toBe(true);
     // Paths stay inside the workspace, and the container is always WebM.
     expect((await h.call(ctx, 'record_start', { path: '../escape.webm' })).isError).toBe(true);
     expect((await h.call(ctx, 'record_start', { path: 'clip.mp4' })).isError).toBe(true);
+  }, T);
+
+  it('lays the tab out at a larger video size, so the page fills the frame instead of grey padding', async () => {
+    const ctx = h.ctx(ada, 'run_rec_big');
+    await h.call(ctx, 'navigate', { url: site.url('/help') });
+    const started = json(await h.call(ctx, 'record_start', { path: 'big.webm', width: 1920, height: 1080 }));
+    expect(started.viewport).toContain('1920×1080');
+    expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('1920');
+    await new Promise((r) => setTimeout(r, 800));
+    await h.call(ctx, 'record_stop');
+    expect(text(await h.call(ctx, 'evaluate', { script: 'innerWidth' }))).toContain('1280');
+    const ffmpeg = findSystemFfmpeg();
+    if (!ffmpeg) return;
+    const png = join(ctx.workspacePath, 'last.png');
+    spawnSync(ffmpeg, ['-v', 'error', '-y', '-sseof', '-0.4', '-i', join(ctx.workspacePath, 'big.webm'), '-frames:v', '1', png]);
+    const corner = spawnSync(ffmpeg, ['-v', 'error', '-i', png, '-vf', 'crop=1:1:1900:1060', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+    expect(Math.min(...corner.stdout)).toBeGreaterThan(230); // the white help page, not Playwright's grey padding (126)
   }, T);
 
   it('finishes a recording left running when the run ends', async () => {

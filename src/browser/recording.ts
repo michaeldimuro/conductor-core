@@ -13,6 +13,8 @@ export interface ActiveRecording {
   file: string;
   startedAt: number;
   chapters: number;
+  /** The tab's viewport before record_start resized it to the video size; put back when recording ends. */
+  restoreViewport: { width: number; height: number } | null;
 }
 
 const stamp = (now: number): string => new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -31,15 +33,25 @@ async function recordStart(c: Call, args: unknown): Promise<ToolResult> {
   if (!file.toLowerCase().endsWith('.webm')) return errorResult('record_start: the recording is a WebM video, so `path` must end in .webm');
   const viewport = c.page.viewportSize() ?? { width: 1280, height: 800 };
   const size = { width: a.width ?? viewport.width, height: a.height ?? viewport.height };
-  await c.page.screencast.start({ path: file, size, fps: a.fps });
+  // The screencast does not scale the page into the video: a smaller tab is drawn in a corner with grey
+  // padding around it. Lay the tab out at the video size instead (a real responsive layout), until record_stop.
+  const resized = size.width !== viewport.width || size.height !== viewport.height;
+  if (resized) await c.page.setViewportSize(size);
+  try {
+    await c.page.screencast.start({ path: file, size, fps: a.fps });
+  } catch (e) {
+    if (resized) await c.page.setViewportSize(viewport).catch(() => {});
+    throw e;
+  }
   if (a.annotate) await c.page.screencast.showActions({ cursor: 'pointer', duration: 700, position: 'top-right' }).catch(() => {});
-  c.rb.recording = { page: c.page, file, startedAt: now, chapters: 0 };
+  c.rb.recording = { page: c.page, file, startedAt: now, chapters: 0, restoreViewport: resized ? viewport : null };
   c.env.kernel.audit.record({
     orgId: c.ctx.orgId, actor: { kind: 'agent', id: c.ctx.agentId, runId: c.ctx.runId }, action: 'browser.recording_started', entityKind: 'browser_profile',
     entityId: c.rb.profileId, runId: c.ctx.runId, issueId: c.ctx.issueId ?? undefined, data: { size, fps: a.fps },
   });
   return pageResult(c, {
     recording: true, path: workspaceRelative(c.ctx.workspacePath, file), size, fps: a.fps,
+    ...(resized ? { viewport: `the tab is laid out at ${size.width}×${size.height} while recording (restored at record_stop)` } : {}),
     note: 'Only this tab is recorded. Drive it with navigate / click / type; give each step a moment so viewers can follow. Call record_stop to save the video.',
   });
 }
@@ -57,12 +69,14 @@ async function recordChapter(c: Call, args: unknown): Promise<ToolResult> {
 
 /** Finish a recording and leave the video on disk. Never throws: a run's teardown calls it too. */
 export async function finishRecording(rec: ActiveRecording): Promise<string | null> {
+  let failed: string | null = null;
   try {
     if (!rec.page.isClosed()) await rec.page.screencast.stop();
   } catch (e) {
-    return errorMessage(e);
+    failed = errorMessage(e);
   }
-  return null;
+  if (rec.restoreViewport && !rec.page.isClosed()) await rec.page.setViewportSize(rec.restoreViewport).catch(() => {});
+  return failed;
 }
 
 async function recordStop(c: Call): Promise<ToolResult> {
