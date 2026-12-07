@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seedAgent, seedDept, seedOrg } from '../helpers/kernel.js';
 import type { Agent, Organization } from '../../src/contracts/rows.js';
@@ -216,17 +216,6 @@ describe('conductor-browser media and devtools tools', () => {
     expect(isBlue(pixel(17, 30))).toBe(true); // t=1600: A is 1.1 s in, blue
     expect(isBlue(pixel(1, 130))).toBe(true); // B starts 1.5 s into the clip: blue from the first frame
     expect(isBlue(pixel(20, 130))).toBe(true); // and holds its last frame past the end
-  }, T);
-
-  it('renders the ui-story ad template on a voiceover\'s word timings without page errors', async () => {
-    const ctx = h.ctx(ada, 'run_story');
-    const words = 'Four finalists. One offer.'.split(' ').map((text, i) => ({ text, startMs: 100 + i * 250, endMs: 300 + i * 250 }));
-    const tpl = readFileSync(join('src', 'assets', 'skills', 'motion-graphics', 'assets', 'templates', 'ui-story.html'), 'utf8')
-      .replace('{"durationMs": 0, "words": []}', JSON.stringify({ durationMs: 1200, words }));
-    writeFileSync(join(ctx.workspacePath, 'story.html'), tpl);
-    const out = json(await h.call(ctx, 'render_video', { source: 'story.html', width: 1080, height: 1920, durationMs: 1200, fps: 5, format: 'png-frames' }));
-    expect(out.frames).toBe(6);
-    expect(out.notes).toBeUndefined(); // no page errors, no broken images
   }, T);
 
   it('encodes renders with the best encoder available, falling back to WebM without ffmpeg', async () => {

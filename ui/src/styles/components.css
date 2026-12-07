@@ -272,3 +272,13 @@ details[open] > summary { margin-bottom: 10px; }
 /* Routines page */
 .routine-meta { display: grid; gap: 4px; min-width: 0; }
 .routine-prompt { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Plugins */
+.plugin-meta { flex-wrap: wrap; gap: 6px 12px; font-size: 12.5px; }
+.plugin-access { display: grid; gap: 10px; }
+.plugin-agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; }
+.plugin-diff { border: 1px solid var(--line-soft); border-radius: 12px; padding: 10px 14px; background: var(--panel); }
+.plugin-diff > summary { cursor: pointer; font-size: 13px; }
+.plugin-release { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.plugin-notes { max-height: 260px; overflow: auto; font-size: 13px; }
+.plugin-commits { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); }

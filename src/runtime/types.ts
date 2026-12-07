@@ -23,6 +23,11 @@ export interface RuntimeDeps {
   trackers?: TrackerService;
   /** Workspace apps; listed in every agent's system prompt so agents build on and improve them. */
   apps?: WorkspaceAppService;
+  /** Attached plugins: their commands on PATH, their skills and a line each in the system prompt. */
+  plugins?: {
+    runEnv(orgId: string, agentId: string): NonNullable<import('../contracts/adapter.js').RunContext['plugins']>;
+    promptEntries(orgId: string, agentId: string): Array<{ id: string; name: string; version: string | null; usage: string; viaRunTool: boolean }>;
+  };
   /** Base URL the daemon's API is reachable at from local child processes, e.g. http://127.0.0.1:7420 */
   baseUrl: () => string;
   /** Override the run supervisor (tests use the in-process one). */

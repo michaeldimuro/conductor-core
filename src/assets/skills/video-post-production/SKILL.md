@@ -1,6 +1,6 @@
 ---
 name: video-post-production
-description: Finish videos with ffmpeg and ffprobe when they are installed on this machine. Convert WebM recordings and renders to MP4, trim, join same-format segments with hard cuts or transitions, burn in or attach captions, lay in ElevenLabs voiceover and music, normalise loudness, grab thumbnails and compress. Use after browser-video-capture or motion-graphics, or for any edit of existing footage. Never use ffmpeg to capture the screen.
+description: The cuts with ffmpeg and ffprobe (the FFmpeg plugin). Convert recordings and renders to MP4, trim and tighten takes, join same-format segments with hard cuts or transitions, lay the ElevenLabs voiceover and music under the picture, normalise loudness, attach subtitle files, grab thumbnails and compress. Use after a HyperFrames render or a browser recording, or for any edit of existing footage. Motion graphics and kinetic captions are HyperFrames' job; transcripts are Whisper's. Never use ffmpeg to capture the screen.
 ---
 
 ## First: is ffmpeg available?
@@ -8,9 +8,11 @@ description: Finish videos with ffmpeg and ffprobe when they are installed on th
 Run `command -v ffmpeg && command -v ffprobe` (common locations are `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`).
 
 - **Installed**: follow the recipes below.
-- **Not installed**: do not install it yourself, and do not try to get around it. Deliver the recordings (WebM) and renders as they are. `render_video` already writes finished WebM, or MP4 when ffmpeg exists. State in the delivery which steps were skipped (MP4 conversion, captions burn-in, audio mix) and that installing ffmpeg would enable them.
+- **Not installed**: do not install it yourself, and do not try to get around it. Deliver the recordings (WebM) and renders as they are, and say which steps were skipped (MP4 conversion, audio mix, loudness) and that the owner can install FFmpeg from the Plugins page.
 
-ffmpeg is for **post-production only**. It never captures the screen (`-f avfoundation`, `x11grab`, `gdigrab`): Conductor's browser is headless and agents have no screen-recording permission. Footage comes from `conductor-browser__record_start` / `record_stop` (the `browser-video-capture` skill) or `render_video` (the `motion-graphics` skill).
+ffmpeg is for **post-production only**. It never captures the screen (`-f avfoundation`, `x11grab`, `gdigrab`): Conductor's browser is headless and agents have no screen-recording permission. Footage comes from `conductor-browser__record_start` / `record_stop` (the `browser-video-capture` skill); motion graphics come from HyperFrames renders (the `hyperframes` skill).
+
+Who does what in a video: **HyperFrames** builds the picture (motion graphics, kinetic captions, compositions; it can also place footage and audio inside a composition), **Whisper** makes the transcript the captions are timed on (`whisper-captions`), **ffmpeg** does the cuts, the joins, the mix and the finishing below.
 
 ## Ground rules
 
@@ -34,7 +36,7 @@ Join segments (list file lines: `file 'a.mp4'`):
 `ffmpeg -f concat -safe 0 -i list.txt -c copy joined.mp4` (re-encode instead if the codecs differ)
 Only join segments with the **same dimensions, aspect ratio and fps**. Check each with ffprobe first. A 9:16 title card followed by 16:9 footage is a broken video, even if the footage is padded to fit.
 
-Platform formats come from the source, not from post-production: record footage with `record_start { aspect: "9:16" | "4:5" | "1:1" | "16:9" }` and render graphics at each size with `render_video`. Do not pad (letterbox or pillarbox), shrink or crop one format into another; that leaves dead space or cuts off the UI. If footage in the right format is missing, go back and record it. Exact-size fixes are fine, e.g. `-vf "scale=1080:1920:flags=lanczos,setsar=1"` on a clip that is already 9:16.
+Platform formats come from the source, not from post-production: record footage with `record_start { aspect: "9:16" | "4:5" | "1:1" | "16:9" }` and render each HyperFrames composition at its own size. Do not pad (letterbox or pillarbox), shrink or crop one format into another; that leaves dead space or cuts off the UI. If footage in the right format is missing, go back and record it. Exact-size fixes are fine, e.g. `-vf "scale=1080:1920:flags=lanczos,setsar=1"` on a clip that is already 9:16.
 
 ## Cuts and transitions
 
@@ -50,29 +52,27 @@ Cut directly within one continuous action (the same page, a click and its result
 Transitions need ffmpeg's `xfade`, which needs the system ffmpeg (the browser's bundled one cannot). Both segments must share size, fps and pixel format, so normalise them in the same filter:
 `ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v]fps=30,settb=AVTB,format=yuv420p[a];[1:v]fps=30,settb=AVTB,format=yuv420p[b];[a][b]xfade=transition=fade:duration=0.4:offset=2.6,format=yuv420p[v]" -map "[v]" -c:v libx264 -crf 18 -pix_fmt yuv420p out.mp4`
 `offset` is when the transition starts: the length of the first segment minus the transition duration. Chain more segments by feeding `[v]` into the next `xfade`; each transition shortens the total by its duration, so recompute later offsets and voiceover start times. For several segments with only hard cuts, join them with concat instead.
-Without the system ffmpeg, use hard cuts, and build any fades into the rendered cards themselves (an entrance and exit animation in the `motion-graphics` HTML).
+Inside one HyperFrames composition, transitions are part of the composition (its registry has transition blocks); use `xfade` only to join separate files.
 
 ## Voiceover
 
 The script comes from the writer (see `marketing-production-pipeline`); you voice it, you never write or change it.
 
-**Ads and social explainers (the default): one continuous narration under a UI story.**
-1. Voice the whole narration in one call: `conductor-voice__voiceover { text: "<the accepted narration>", delivery: "energetic", voiceId, path: "vo/narration.mp3" }`. It writes `vo/narration.mp3` and `vo/narration.words.json` (every word with its start and end in ms) and reports `wordsPerSecond`; aim for 3.5–4.5. Pick the voice with `conductor-voice__list_voices` to match the requested style. `eleven_multilingual_v2` (the default) is natural; `eleven_v3` is the most expressive. ElevenLabs bills per character, so voice only the accepted script, and record the characters used in the manifest.
-2. Build the picture on the words file (motion-graphics `ui-story.html`), render it at the narration's length plus about 0.6 s, then mux: `ffmpeg -i story.mp4 -i vo/narration.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`. Music, if any (licensed), sits about 18 dB under the voice: `-filter_complex "[2:a]volume=0.12[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]" -map 0:v -map "[a]"`.
-3. The captions are in the picture (kinetic, word-timed), so do not burn in a second set. Ship an SRT built from the words file for platforms that read one.
-4. Normalise the loudness (below).
+**Ads and social explainers (the default): one continuous narration.**
+1. Voice the whole narration in one call: `conductor-voice__voiceover { text: "<the accepted narration>", delivery: "energetic", voiceId, path: "vo/narration.mp3" }`. It reports `wordsPerSecond`; aim for 3.5–4.5. Pick the voice with `conductor-voice__list_voices` to match the requested style. ElevenLabs bills per character, so voice only the accepted script, and record the characters used in the manifest.
+2. Transcribe it with Whisper (`whisper-captions`) for the word timings the captions and every cue in the composition are built on.
+3. Put the narration in the HyperFrames composition as its audio track (skill `hyperframes`), so the render comes out with sound, or mux it under a silent render: `ffmpeg -i render.mp4 -i vo/narration.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`. Music, if any (licensed), sits about 18 dB under the voice: `-filter_complex "[2:a]volume=0.12[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]" -map 0:v -map "[a]"`.
+4. The kinetic captions are in the picture, so do not burn in a second set. Ship the SRT from `whisper-captions` for platforms that read one.
+5. Normalise the loudness (below).
 
 **Per-scene lines** (only for pieces cut from separate shots): `lines: [{ id: "scene-1", text: "…" }, …]` writes one MP3 and one words file per line; measure each with ffprobe, cut each scene to its line plus about 0.3 s, then place each line at its scene's start and mix:
 `ffmpeg -i video.mp4 -i vo/scene-1.mp3 -i vo/scene-2.mp3 -filter_complex "[1:a]adelay=300:all=1[l1];[2:a]adelay=3300:all=1[l2];[l1][l2]amix=inputs=2:duration=longest:normalize=0,apad[vo]" -map 0:v -map "[vo]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`
 
-Without a `conductor-voice` tool (no ElevenLabs key in Settings → Voice), deliver the video with burned-in captions and say that the voiceover was not produced.
+Without a `conductor-voice` tool (no ElevenLabs key in Settings → Voice), deliver the video with its kinetic captions and say that the voiceover was not produced.
 
 ## Captions and audio
 
-Captions: write an SRT that matches the speech or on-screen beats, then
-- burn in: `ffmpeg -i in.mp4 -vf "subtitles=captions.srt:force_style='FontName=Helvetica,FontSize=18,Outline=2,MarginV=60'" -c:a copy out.mp4`
-- or attach as a soft track (MP4): `ffmpeg -i in.mp4 -i captions.srt -c copy -c:s mov_text out.mp4`
-Always ship the `.srt` file as well.
+Captions come from Whisper (`whisper-captions` writes the SRT) and are designed in HyperFrames. ffmpeg only attaches the SRT as a soft track when a platform wants one: `ffmpeg -i in.mp4 -i captions.srt -c copy -c:s mov_text out.mp4`. A plain burn-in (`-vf subtitles=…`) is only for footage with no composition; never put a second caption set over HyperFrames captions. Always ship the `.srt` file as well.
 
 Music or voice-over: mix and fit to the picture, music under the voice:
 `ffmpeg -i video.mp4 -i voice.wav -i music.mp3 -filter_complex "[2:a]volume=0.18[m];[1:a][m]amix=inputs=2:duration=first:dropout_transition=2[a]" -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`
@@ -81,7 +81,7 @@ Only use music and voices you have the rights to, and never clone a real person'
 Loudness (social and web target −14 LUFS, true peak −1 dB):
 `ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1:LRA=11 -c:v copy -c:a aac -b:a 192k out.mp4`
 
-Thumbnail / cover frame grab: `ffmpeg -ss 3 -i in.mp4 -frames:v 1 -q:v 2 cover.jpg` (or render a designed cover with `motion-graphics` as `png-frames`, `durationMs: 100`).
+Thumbnail / cover frame grab: `ffmpeg -ss 3 -i in.mp4 -frames:v 1 -q:v 2 cover.jpg` (or a designed cover: a HyperFrames `snapshot` of the composition's best frame).
 
 Fades: `-vf "fade=t=in:st=0:d=0.4,fade=t=out:st=<duration-0.4>:d=0.4"` and `-af "afade=t=in:d=0.4,afade=t=out:st=<duration-0.4>:d=0.4"`.
 
@@ -91,4 +91,4 @@ Compress for upload limits: raise `-crf` (20–26) or set a bitrate (`-b:v 4M -m
 
 - `ffprobe` confirms the dimensions, duration, codecs (h264/aac), fps and `yuv420p` for every deliverable, and every segment of a joined video had the same dimensions before joining.
 - Frames sampled at the start, middle and end look right when you view them (extract them with `-frames:v 1` and open them): content fills the frame where it should, with no unintended grey or black bars. Captions are in sync and inside safe areas, and audio peaks at or below −1 dBTP.
-- The manifest lists each file with its dimensions, duration, the tools used (record_start / render_video / ffmpeg) and the source files.
+- The manifest lists each file with its dimensions, duration, the tools used (record_start / HyperFrames / Whisper / ffmpeg) and the source files.

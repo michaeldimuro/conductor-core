@@ -607,3 +607,7 @@ export type * from '../voice/types.js';
 
 /** `GET /orgs/:orgId/browser/live`: a browser an agent has open; `takeover` says who holds it when a human does. */
 export interface LiveBrowser { runId: string; agentId: string; url: string; takeover: string | null }
+
+/* ── Plugins ── */
+export type { PluginDto, PluginDiff, PluginManifest, PluginAccess, PluginStatus, ReleaseNote, AccessMode } from '../plugins/types.js';
+export type AddPluginRequest = import('zod').input<typeof import('./schemas/plugins.js').customPlugin>;

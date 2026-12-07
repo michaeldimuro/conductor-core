@@ -301,6 +301,7 @@ export class RunExecutor {
           nativeSkills: NATIVE_SKILL_ADAPTERS.has(primary.adapterId),
           trackers: trackerIndex(this.k, this.d.trackers, org.id),
           apps: appIndex(this.k, this.d.apps, org.id),
+          plugins: this.d.plugins?.promptEntries(org.id, agent.id) ?? [],
         }),
         prompt: buildTaskPrompt(task),
         model: primary.model, config: primary.config, secrets: primary.secrets,
@@ -312,6 +313,7 @@ export class RunExecutor {
         runToken, apiBaseUrl: baseUrl,
         resumeSessionId,
         sandbox: { conductorHome: this.k.paths.home },
+        ...(this.d.plugins ? { plugins: this.d.plugins.runEnv(org.id, agent.id) } : {}),
         // API adapters have no provider-side session: the journal of the interrupted run is the session.
         ...(journalSession ? { priorEvents: this.priorEvents(org.id, journalSession) } : {}),
       };

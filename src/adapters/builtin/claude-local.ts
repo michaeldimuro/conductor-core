@@ -7,7 +7,7 @@ import type { PricedUsage } from '../pricing.js';
 import { AdapterError, kindFromMessage, kindFromStatus } from '../shared/errors.js';
 import { ActiveRuns, withRun, type RunEnv } from '../shared/guard.js';
 import { CLI_MCP_STARTUP_TIMEOUT_MS, cliToolTimeoutMs } from '../shared/mcp-tools.js';
-import { minimalEnv, probeCommand, runJsonLines } from '../shared/proc.js';
+import { minimalEnv, probeCommand, runJsonLines, withPlugins } from '../shared/proc.js';
 import { agentSandbox, RUN_TMP_PREFIX, sandboxConfigJsonSchema } from '../shared/sandbox.js';
 import { installClaudeSkills } from '../shared/skills.js';
 
@@ -272,7 +272,7 @@ export class ClaudeLocalAdapter implements AgentAdapter {
       const st: StreamState = { model: ctx.model, finalText: '', lastText: '', turns: 0, toolNames: new Map(), perMessage: new Map() };
       try {
         writeFileSync(mcpConfigPath, JSON.stringify(buildClaudeMcpConfig(ctx)), { mode: 0o600 });
-        const childEnv = minimalEnv({ ...claudeMcpEnv(ctx), ...cfg.env, ...claudeAuthEnv(ctx.secrets) }, ['CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME']);
+        const childEnv = withPlugins(minimalEnv({ ...claudeMcpEnv(ctx), ...cfg.env, ...claudeAuthEnv(ctx.secrets) }, ['CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME']), ctx.plugins);
         const exit = await runJsonLines({
           command: cfg.command,
           args: buildClaudeArgs(ctx, cfg, mcpConfigPath, metered),

@@ -83,6 +83,8 @@ export interface RunContext {
    * inferred) when the runtime does not supply it.
    */
   sandbox?: RunSandboxPolicy;
+  /** Plugins attached to the agent: commands put first on PATH, folders the sandbox opens read-only / read-write. */
+  plugins?: { ids: string[]; binDirs: string[]; readPaths: string[]; writePaths: string[]; env: Record<string, string> };
 }
 
 /** What the daemon tells an adapter about confining the processes it spawns. */

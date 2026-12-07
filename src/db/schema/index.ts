@@ -9,3 +9,4 @@ export * from './voice.js';
 export * from './trackers.js';
 export * from './memory-graph.js';
 export * from './notifications.js';
+export * from './plugins.js';

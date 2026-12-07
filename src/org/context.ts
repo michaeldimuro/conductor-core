@@ -13,6 +13,8 @@ export interface OrgImportDeps {
   memory?: Pick<MemoryService, 'write'> & Partial<Pick<MemoryService, 'setProfileDoc' | 'setOwnerModel'>>;
   /** Re-installs connectors and their grants (never with credentials). */
   connectors?: Pick<ConnectorGateway, 'install' | 'update' | 'grant'>;
+  /** Global skill names an agent's attached plugins add to its capability refs. */
+  pluginSkills?: (orgId: string, agentId: string) => string[];
 }
 
 export interface OrgDeps extends OrgImportDeps {

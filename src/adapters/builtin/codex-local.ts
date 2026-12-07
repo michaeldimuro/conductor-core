@@ -3,7 +3,7 @@ import type { AdapterCapabilities, AgentAdapter, Health, RunContext, RunEvent, R
 import { AdapterError, kindFromMessage } from '../shared/errors.js';
 import { ActiveRuns, withRun, type RunEnv } from '../shared/guard.js';
 import { CLI_MCP_STARTUP_TIMEOUT_MS, cliToolTimeoutMs } from '../shared/mcp-tools.js';
-import { minimalEnv, probeCommand, runJsonLines } from '../shared/proc.js';
+import { minimalEnv, probeCommand, runJsonLines, withPlugins } from '../shared/proc.js';
 import { codexSandbox } from '../shared/sandbox-codex.js';
 import { writeAgentsSkills } from '../shared/skills.js';
 
@@ -332,10 +332,13 @@ export class CodexLocalAdapter implements AgentAdapter {
         args: confined.args,
         sandbox: confined.sandbox,
         cwd: ctx.workspacePath,
-        env: minimalEnv(
-          { ...cfg.env, ...mcp.env, ...(metered ? { CODEX_API_KEY: ctx.secrets.apiKey, OPENAI_API_KEY: ctx.secrets.apiKey } : {}) },
-          // The user's own CODEX_HOME (auth + sessions) is respected, never replaced.
-          ['CODEX_HOME'],
+        env: withPlugins(
+          minimalEnv(
+            { ...cfg.env, ...mcp.env, ...(metered ? { CODEX_API_KEY: ctx.secrets.apiKey, OPENAI_API_KEY: ctx.secrets.apiKey } : {}) },
+            // The user's own CODEX_HOME (auth + sessions) is respected, never replaced.
+            ['CODEX_HOME'],
+          ),
+          ctx.plugins,
         ),
         stdin: buildCodexPrompt(ctx),
         signal: env.guard.signal,

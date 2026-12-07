@@ -471,6 +471,8 @@ export interface ConnectorGateway {
   oauthSignOut(orgId: string, connectorId: string, actor: Actor): Promise<void>;
 
   registerBuiltin(provider: BuiltinToolProvider): void;
+  /** Hold back built-in servers / tools from agents whose plugin for them is not attached. */
+  setPluginGate?(gate: (orgId: string, agentId: string) => { deniedServers: Set<string>; deniedTools: Map<string, Set<string>> }): void;
   /**
    * Everything this caller may see, gateway-qualified (`server__tool`), after
    * scoping + policy (Off tools hidden). Connectors with ≥ 20 tools are

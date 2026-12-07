@@ -32,6 +32,13 @@ export function minimalEnv(extra: Record<string, string | undefined> = {}, passt
   return env;
 }
 
+/** A child env with the run's plugin commands first on PATH and the plugins' environment added. */
+export function withPlugins(env: Record<string, string>, plugins: { binDirs: string[]; env: Record<string, string> } | undefined): Record<string, string> {
+  if (!plugins || (plugins.binDirs.length === 0 && Object.keys(plugins.env).length === 0)) return env;
+  const dirs = (env.PATH ?? '').split(delimiter).filter(Boolean);
+  return { ...plugins.env, ...env, PATH: [...plugins.binDirs.filter((d) => !dirs.includes(d)), ...dirs].join(delimiter) };
+}
+
 /** Absolute path of `command` if it is an executable file (searching `pathEnv` for bare names). */
 export function findExecutable(command: string, pathEnv: string = minimalEnv().PATH ?? ''): string | null {
   const candidates = command.includes('/') || isAbsolute(command) ? [command] : pathEnv.split(delimiter).filter(Boolean).map((d) => join(d, command));

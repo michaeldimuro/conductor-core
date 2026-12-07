@@ -365,6 +365,14 @@ export class ConductorClient {
   deleteWebhook = (org: string, webhookId: string) => this.del<t.Ok>(`/orgs/${e(org)}/webhooks/${e(webhookId)}`);
 
   /* ── Voice ── */
+  // Plugins
+  listPlugins = (org: string) => this.get<t.PluginDto[]>(`/orgs/${e(org)}/plugins`);
+  addPlugin = (org: string, input: t.AddPluginRequest) => this.post<t.PluginDto>(`/orgs/${e(org)}/plugins`, input);
+  installPlugin = (org: string, plugin: string, version?: string) => this.post<t.PluginDto>(`/orgs/${e(org)}/plugins/${e(plugin)}/install`, version ? { version } : {});
+  checkPlugins = (org: string, ids?: string[]) => this.post<t.PluginDto[]>(`/orgs/${e(org)}/plugins/check`, ids ? { ids } : {});
+  setPluginAccess = (org: string, plugin: string, access: { mode: 'all' | 'agents' | 'off'; agentIds: string[] }) => this.put<t.PluginDto>(`/orgs/${e(org)}/plugins/${e(plugin)}/access`, access);
+  removePlugin = (org: string, plugin: string) => this.del<t.Ok>(`/orgs/${e(org)}/plugins/${e(plugin)}`);
+
   voiceStatus = () => this.get<t.VoiceStatus>('/voice');
   configureVoice = (patch: t.VoiceConfigPatch) => this.put<t.VoiceStatus>('/voice', patch);
   listVoices = (query?: { refresh?: boolean }) => this.get<{ voices: t.VoiceOption[] }>('/voice/voices', query);

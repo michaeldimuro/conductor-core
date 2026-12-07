@@ -89,20 +89,21 @@ describe('org templates (core use case 1)', () => {
     expect(elapsedMs).toBeLessThan(2000);
   });
 
-  it('gives the content creators the bundled production skills and ffmpeg-if-available rules', () => {
+  it('gives the content creators the bundled production skills, the plugin rules and ffmpeg-if-installed', () => {
     for (const id of ['saas-startup', 'content-studio']) {
       const t = org.listTemplates().find((x) => x.id === id)!;
       const creator = t.departments.flatMap((d) => d.agents).find((a) => a.role === 'Content Creator');
       expect(creator, id).toBeDefined();
-      expect(creator!.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production', 'marketing-production-pipeline']);
+      expect(creator!.skills).toEqual(['browser-video-capture', 'video-post-production', 'marketing-production-pipeline']);
       expect(creator!.backstory).toContain('record_start');
-      expect(creator!.backstory).toContain('render_video');
-      expect(creator!.backstory).toMatch(/only if they are installed and available/);
+      expect(creator!.backstory).toContain('conductor-plugins__run');
+      expect(creator!.backstory).toMatch(/HyperFrames, through its own skills/);
+      expect(creator!.backstory).toMatch(/only if they are installed/);
       expect(creator!.backstory!.length).toBeLessThanOrEqual(8000);
     }
     const acme = org.createFromTemplate('saas-startup', { name: 'Acme' }, OWNER);
     const rowan = org.listAgents(acme.id).find((a) => a.role === 'Content Creator')!;
-    expect(rowan.skills).toEqual(['browser-video-capture', 'motion-graphics', 'video-post-production', 'marketing-production-pipeline']);
+    expect(rowan.skills).toEqual(['browser-video-capture', 'video-post-production', 'marketing-production-pipeline']);
     expect(rowan.backstory).toMatch(/do not write, reword or extend copy or scripts/);
     // The whole marketing team runs the same pipeline: lead → analyst → writer → creator.
     for (const role of ['Head of Marketing', 'Growth Analyst', 'Content Marketer']) {

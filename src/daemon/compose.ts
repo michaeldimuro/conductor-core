@@ -22,6 +22,7 @@ import { DEFAULT_PORT, VERSION, type DaemonConfig, type Services } from './conta
 import { bounded } from './lifecycle.js';
 import { watchAdapterPlugins } from './plugin-watch.js';
 import { createMeetingService, createVoiceService, createVoiceToolProvider } from '../voice/index.js';
+import { createPluginService, createPluginToolProvider } from '../plugins/index.js';
 
 export interface ComposeOptions extends KernelOptions {
   config?: Partial<DaemonConfig>;
@@ -32,6 +33,8 @@ export interface ComposeOptions extends KernelOptions {
   browserHeadless?: boolean;
   /** Watch the plugin directory and load new adapters without a restart (default true with the real registry). */
   watchPlugins?: boolean;
+  /** Detect system plugins at start and check every plugin upstream daily (the real daemon; off in tests). */
+  pluginChecks?: boolean;
   /** Tests: how provider status/login/catalog commands are run (default: the real CLIs). */
   cliExec?: CliExec;
   /** Tests: point provider logins at fake CLI binaries. */
@@ -84,7 +87,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const utility = createUtilityModel(kernel, { budgets: governance.budgets });
   const embedder = createEmbedder(kernel);
   const skills = createSkillService(kernel, { org, approvals: governance.approvals, utility });
-  // Skills that ship with the install (browser video capture, motion graphics, post-production…).
+  // Skills that ship with the install (browser video capture, post-production, plugin how-tos…).
   const bundled = await skills.syncBundled();
   if (bundled.created.length + bundled.updated.length > 0) kernel.log.info(bundled, 'bundled skills installed');
   const memory = createMemoryService(kernel, { utility, embedder, skills, work, org });
@@ -92,6 +95,12 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
 
   const connectors = createConnectorGateway(kernel, { approvals: governance.approvals, org });
   org.setImportDeps({ skills, memory, connectors });
+
+  // Plugins: outside tools (HyperFrames, Whisper, yt-dlp, FFmpeg, the built-in browser and voice) attached per agent.
+  const plugins = createPluginService(kernel, { skills, dailyChecks: opts.pluginChecks ?? false });
+  org.setImportDeps({ pluginSkills: (orgId, agentId) => plugins.skillNamesFor(orgId, agentId) });
+  connectors.setPluginGate?.((orgId, agentId) => plugins.toolGate(orgId, agentId));
+  if (opts.pluginChecks) plugins.start();
 
   const pluginDir = kernel.paths.ensure(kernel.paths.adapters);
   const ownRegistry = opts.registry ? null : createAdapterRegistry({ pluginDir, log: kernel.log });
@@ -110,7 +119,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   const pluginWatch = ownRegistry && opts.watchPlugins !== false ? watchAdapterPlugins({ pluginDir, rescan: rescanAdapters, log: kernel.log }) : null;
 
   const runtime = createRuntime(kernel, {
-    org, work, routines, trackers, apps, governance, skills, memory, connectors, registry, baseUrl,
+    org, work, routines, trackers, apps, governance, skills, memory, connectors, registry, baseUrl, plugins,
     supervisor: opts.supervisor,
     options: { powerAssertion: true, ...opts.runtime },
   });
@@ -136,6 +145,7 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
   connectors.registerBuiltin(createFilesToolProvider(kernel));
   const voice = createVoiceService(kernel, { org });
   connectors.registerBuiltin(createVoiceToolProvider(kernel, voice));
+  connectors.registerBuiltin(createPluginToolProvider(kernel, plugins));
 
   // Provider accounts (Claude Code / Codex logins) and model catalogs for the dropdowns.
   const models = createModelCatalog({ registry, secrets: kernel.secrets, log: kernel.log, ...(opts.cliExec ? { exec: opts.cliExec } : {}) });
@@ -149,13 +159,14 @@ export async function createServices(opts: ComposeOptions = {}): Promise<Compose
 
   return {
     kernel, org, work, routines, trackers, apps, notices, governance, skills, memory, connectors, browser, runtime, registry, utility, embedder,
-    providerAuth, models, voice, meetings,
+    providerAuth, models, voice, meetings, plugins,
     baseUrl, publicUrl, version: VERSION, config, rescanAdapters,
     async close(closeOpts: CloseOptions = {}) {
       const graceMs = closeOpts.graceMs ?? Number.POSITIVE_INFINITY;
       const deadline = Date.now() + graceMs;
       const left = (): number => (Number.isFinite(graceMs) ? Math.max(0, deadline - Date.now()) : graceMs);
       pluginWatch?.close();
+      await bounded('plugins', () => plugins.stop(), left(), kernel.log);
       providerAuth.dispose();
       // Runs get most of the budget to end cleanly (cancel → release their issues); the rest is for teardown.
       await bounded('runtime', () => runtime.stop(), Number.isFinite(graceMs) ? graceMs * 0.75 : graceMs, kernel.log);

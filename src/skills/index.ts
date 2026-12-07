@@ -12,7 +12,7 @@ import { recordReview, recordUsage, retireStale } from './adapt.js';
 import { addEvalCase, evalCasesOf, removeEvalCase } from './eval-cases.js';
 import { createToolProvider } from './tools.js';
 import { consolidateSkills } from './consolidate.js';
-import { syncBundledSkills, type BundledSyncResult } from './bundled.js';
+import { removePluginSkills, syncBundledSkills, syncPluginSkills, type BundledSyncResult } from './bundled.js';
 
 export type { SkillDeps } from './store.js';
 export { scanFiles, scanSkillDir, hasBlockingFinding, type ScanFinding } from './scan.js';
@@ -32,6 +32,9 @@ export type SkillsContext = SkillService & Required<Pick<SkillService, 'recordRe
   forgetRun(runId: string): void;
   /** Install / update the skills that ship with Conductor (global scope). Run once at daemon start. */
   syncBundled(root?: string): Promise<BundledSyncResult>;
+  /** Install or update a plugin's skill pack (folders of `root`) as global skills owned by the plugin. */
+  syncPluginSkills(pluginId: string, root: string): Promise<BundledSyncResult>;
+  removePluginSkills(pluginId: string): Promise<string[]>;
   /** Unsubscribe from the bus. */
   dispose(): void;
 };
@@ -88,6 +91,8 @@ export function createSkillService(kernel: Kernel, deps: SkillDeps): SkillsConte
     loadedSkills: (runId) => [...(ctx.loaded.get(runId) ?? [])],
     forgetRun: (runId) => void ctx.loaded.delete(runId),
     syncBundled: (root) => syncBundledSkills(ctx, root),
+    syncPluginSkills: (pluginId, root) => syncPluginSkills(ctx, pluginId, root),
+    removePluginSkills: (pluginId) => removePluginSkills(ctx, pluginId),
     dispose: () => void off(),
   };
 }

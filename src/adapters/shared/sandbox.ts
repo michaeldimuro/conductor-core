@@ -261,7 +261,7 @@ function parseBinding(raw: unknown): { enabled: boolean; network?: SandboxNetwor
  * `config.sandbox: false` opts a binding out; when `sandbox-exec` cannot be
  * used the plan falls back to no sandbox and says so in `report`.
  */
-export function planSandbox(ctx: Pick<RunContext, 'config' | 'workspacePath' | 'skills' | 'sandbox'>, req: SandboxRequest = {}): SandboxPlan {
+export function planSandbox(ctx: Pick<RunContext, 'config' | 'workspacePath' | 'skills' | 'sandbox' | 'plugins'>, req: SandboxRequest = {}): SandboxPlan {
   const binding = parseBinding(req.binding ? req.binding.value : ctx.config.sandbox);
   if (!binding.enabled) {
     return { spec: null, report: { enabled: false, reason: 'disabled on the provider binding (sandbox = false)' }, warnings: [] };
@@ -290,7 +290,8 @@ export function planSandbox(ctx: Pick<RunContext, 'config' | 'workspacePath' | '
   if (/^\/private\/var\/folders\/[^/]+\/[^/]+\/T$/.test(tmp)) writePaths.push(join(dirname(tmp), 'C'));
 
   const writePrefixes: string[] = [];
-  const reallowWritePaths = [...(req.privateTmp ?? [])];
+  // Attached plugins: their caches are writable (model downloads), their releases readable.
+  const reallowWritePaths = [...(req.privateTmp ?? []), ...(ctx.plugins?.writePaths ?? [])];
   const denyReadPaths = SECRET_STORES.map(at);
   const denyReadPrefixes: string[] = [];
   const claudeState = [env.CLAUDE_CONFIG_DIR ?? at('.claude'), at('.local/share/claude'), at('.local/state/claude'), at('.cache/claude'), at('Library/Caches/claude-cli-nodejs')];
@@ -329,7 +330,7 @@ export function planSandbox(ctx: Pick<RunContext, 'config' | 'workspacePath' | '
     }
   }
   // Exceptions are emitted after the denials, so a lifted path wins without dropping the rest of a denied store.
-  const readPaths = [...ctx.skills.map((s) => s.path), ...lifted];
+  const readPaths = [...ctx.skills.map((s) => s.path), ...(ctx.plugins?.readPaths ?? []), ...(ctx.plugins?.binDirs ?? []), ...lifted];
 
   const network: SandboxNetwork = ctx.sandbox?.network === 'local' || binding.network === 'local' ? 'local' : 'on';
   const profile = buildAgentSandboxProfile({

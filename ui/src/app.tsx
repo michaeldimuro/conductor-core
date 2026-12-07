@@ -30,6 +30,7 @@ import { Settings } from './pages/settings/Settings.js';
 import { Setup } from './pages/setup/Setup.js';
 import { SignIn } from './pages/SignIn.js';
 import { Skills } from './pages/Skills.js';
+import { Plugins } from './pages/Plugins.js';
 import { Takeover } from './pages/Takeover.js';
 import { TrackerPage } from './pages/TrackerPage.js';
 import { Apps } from './pages/Apps.js';
@@ -98,6 +99,7 @@ function OrgRoutes({ orgs }: { orgs: Organization[] }) {
         <Route path="costs" element={<Costs />} />
         <Route path="skills" element={<Skills />} />
         <Route path="connectors" element={<Connectors />} />
+        <Route path="plugins" element={<Plugins />} />
         <Route path="activity" element={<Activity />} />
         <Route path="settings" element={<Settings />} />
         <Route path="settings/:section" element={<Settings />} />

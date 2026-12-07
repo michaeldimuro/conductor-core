@@ -15,7 +15,7 @@ import {
   AlignLeft, Archive, CalendarClock, CalendarDays, ClipboardCheck, Database, Gauge, HardDrive, IdCard, Mail, Package, PackageCheck, Receipt, Rocket,
   Pause, Filter, Server, Shield, SlidersHorizontal, Smartphone, Tag, TrendingUp, Upload, UserCheck, UserMinus, UserRound, Wrench,
   AudioLines, Headphones, Mic, MicOff, PhoneOff, Volume2, VolumeX,
-  AppWindow, Puzzle, ImageIcon, Pin, Reply,
+  AppWindow, Puzzle, ImageIcon, Pin, Reply, Blocks,
   Ellipsis, ZoomIn, ZoomOut, Maximize, ChevronsDownUp, ChevronsUpDown,
 } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
@@ -26,7 +26,7 @@ export const ICONS = {
   // Places
   meetings: Headphones, voice: AudioLines,
   overview: LayoutDashboard, issues: CircleDot, goals: Target, artifacts: Files, chart: Network, costs: Wallet, skills: Sparkles,
-  connectors: Plug, activity: Activity, settings: Settings, approvals: ShieldCheck, org: Building2, newOrg: Building2,
+  connectors: Plug, plugins: Blocks, activity: Activity, settings: Settings, approvals: ShieldCheck, org: Building2, newOrg: Building2,
   // Things
   agent: Bot, agents: Users, dept: Folder, run: Play, runs: History, chat: MessageSquare, conversation: MessagesSquare, task: ListTodo,
   tasks: ListChecks, memory: Brain, scorecard: BarChart3, browser: Globe, budget: Coins, tokens: Hash, model: Cpu, time: Clock,
@@ -93,7 +93,7 @@ export function FileIcon({ kind, size = 16 }: { kind: string; size?: number }) {
 const ACTIVITY_ICON: Array<[RegExp, IconName]> = [
   [/^tool\./, 'spark'], [/^comment\./, 'chat'], [/^artifact\./, 'attachment'], [/^issue\.(created)/, 'add'], [/^issue\./, 'issues'],
   [/^run\./, 'run'], [/^approval\./, 'approvals'], [/^(agent\.hired|hire)/, 'hire'], [/^agent\./, 'agent'], [/^budget\./, 'budget'],
-  [/^skill\./, 'skills'], [/^memory\./, 'memory'], [/^(connector|grant)\./, 'connectors'], [/^goal\./, 'goals'], [/^browser\./, 'browser'],
+  [/^skill\./, 'skills'], [/^memory\./, 'memory'], [/^(connector|grant)\./, 'connectors'], [/^plugin\./, 'plugins'], [/^goal\./, 'goals'], [/^browser\./, 'browser'],
   [/^(config|org|settings)\./, 'settings'], [/^dept\./, 'dept'], [/^(token|secret|login)\./, 'key'], [/^kill/, 'power'], [/^playbook\./, 'playbook'], [/^webhook\./, 'webhook'], [/^chat\./, 'chat'],
 ];
 

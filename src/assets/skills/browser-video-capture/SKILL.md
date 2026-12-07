@@ -7,10 +7,12 @@ description: Record a product walkthrough, demo or screen capture of a web app o
 
 Any time you need genuine footage of a web page or web app: product walkthroughs, feature demos, bug reproductions, before/after clips, B-roll for an explainer. The footage comes from Conductor's own browser, so it shows exactly what the browser rendered, including pages you are logged in to.
 
+For ads, a recording is mostly reference: the real screens, labels and figures the HyperFrames scenes are rebuilt from (marketing-production-pipeline, "The ad standard"). When a recording does appear in an ad, it plays inside a HyperFrames scene (a device frame, a push-in), never as a raw full-screen take.
+
 ## Never do this
 
 - Do **not** use `screencapture`, `ffmpeg -f avfoundation`, `ffmpeg -f x11grab`, `gdigrab` or any other desktop capture. Conductor's browser is headless: it never appears on the screen, so desktop capture shows the wrong thing, and it also needs a macOS Screen Recording permission that agents do not have. Those commands fail with "could not create image from display" or "Invalid device index".
-- Do not fake a walkthrough by panning over a still screenshot and calling it a recording. If real footage is impossible, say so; an animated screenshot is fine when it is labelled as one (see the `motion-graphics` skill).
+- Do not fake a walkthrough by panning over a still screenshot and calling it a recording. If real footage is impossible, say so; an animated screenshot is fine when it is labelled as one (built in HyperFrames, skill `hyperframes`).
 
 ## Steps
 

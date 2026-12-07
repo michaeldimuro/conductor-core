@@ -10,6 +10,7 @@ import type { TrackerService } from '../work/trackers.js';
 import type { WorkspaceAppService } from '../work/apps.js';
 import type { NotificationService } from '../work/notifications.js';
 import type { MeetingService, VoiceService } from '../voice/index.js';
+import type { PluginService } from '../plugins/index.js';
 
 /**
  * The composed daemon: every bounded context behind its contract interface.
@@ -50,6 +51,8 @@ export interface Services {
   voice?: VoiceService;
   /** Live voice meetings between the owner and agents. */
   meetings?: MeetingService;
+  /** Outside tools (HyperFrames, Whisper, yt-dlp…) installed from upstream and attached per agent. */
+  plugins?: PluginService;
   /** Base URL of the local API, e.g. http://127.0.0.1:7420 */
   baseUrl(): string;
   /** Public base URL for links sent to humans (tunnel hostname when configured). */

@@ -72,6 +72,8 @@ export interface DomainEvents {
   /** A budget cap was created, raised, lowered or removed (budget-paused agents may be resumable). */
   'budget.updated': { orgId: string; scope: string; scopeId: string };
   'skill.changed': { orgId: string | null; skillId: string; status: string };
+  /** A plugin was installed, updated, checked, removed or (re)attached. Install-wide when orgId is null. */
+  'plugin.changed': { orgId: string | null; pluginId: string; status: string };
   'memory.written': { orgId: string; memoryId: string };
   'browser.human_requested': { orgId: string; runId: string; sessionId: string; reason: string };
   'browser.handed_back': { orgId: string; runId: string; sessionId: string };

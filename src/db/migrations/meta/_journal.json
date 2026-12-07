@@ -120,6 +120,13 @@
       "when": 1796306530720,
       "tag": "0016_scheduled_status",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796622399851,
+      "tag": "0017_plugins",
+      "breakpoints": true
     }
   ]
 }

@@ -81,7 +81,11 @@ export function createOrgService(
     reportsOf: (orgId, agentId, opts) => chart.reportsOf(kernel, orgId, agentId, opts),
     leadOf: (orgId, deptId) => chart.leadOf(kernel, orgId, deptId),
     canAssign: (orgId, from, to) => chart.canAssign(kernel, orgId, from, to),
-    resolveCapabilityRefs: (orgId, agentId) => chart.resolveCapabilityRefs(kernel, orgId, agentId),
+    resolveCapabilityRefs: (orgId, agentId) => {
+      const refs = chart.resolveCapabilityRefs(kernel, orgId, agentId);
+      const extra = ctx.deps.pluginSkills?.(orgId, agentId) ?? [];
+      return extra.length ? { ...refs, skillNames: [...new Set([...refs.skillNames, ...extra.filter((n) => !refs.denySkills.includes(n))])] } : refs;
+    },
 
     listTemplates,
     createFromTemplate: (templateId, input, actor) => createFromTemplate(ctx, templateId, input, actor),
@@ -104,6 +108,7 @@ export function createOrgService(
       if (next.skills) ctx.deps.skills = next.skills;
       if (next.memory) ctx.deps.memory = next.memory;
       if (next.connectors) ctx.deps.connectors = next.connectors;
+      if (next.pluginSkills) ctx.deps.pluginSkills = next.pluginSkills;
     },
     whenIdle: async () => {
       while (background.size > 0) await Promise.all([...background]);

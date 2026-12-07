@@ -67,9 +67,18 @@ export class AccessResolver {
     private readonly k: Kernel,
     private readonly store: ConnectorStore,
     private readonly pool: UpstreamPool,
-    private readonly deps: { approvals: ApprovalService; org: Pick<OrgService, 'getAgent' | 'resolveCapabilityRefs'> },
+    private readonly deps: {
+      approvals: ApprovalService;
+      org: Pick<OrgService, 'getAgent' | 'resolveCapabilityRefs'>;
+      /** Built-in servers / tools held back from an agent its plugin is not attached to (late-bound). */
+      pluginGate?: (orgId: string, agentId: string) => { deniedServers: Set<string>; deniedTools: Map<string, Set<string>> };
+    },
     private readonly largeThreshold: number,
   ) {}
+
+  setPluginGate(gate: NonNullable<AccessResolver['deps']['pluginGate']>): void {
+    this.deps.pluginGate = gate;
+  }
 
   registerBuiltin(provider: BuiltinToolProvider): void {
     this.builtins.set(provider.id, provider);
@@ -98,8 +107,10 @@ export class AccessResolver {
     const grants = new Map(this.store.listGrants(orgId, { agentId }).map((g) => [g.connectorId, g]));
     const servers: Server[] = [];
 
-    // Builtin servers are available to every agent; a connector row may disable or restrict one.
+    // Builtin servers are available to every agent; a connector row may disable or restrict one, and so may the plugin that stands for it.
+    const gate = this.deps.pluginGate?.(orgId, agentId);
     for (const provider of this.builtins.values()) {
+      if (gate?.deniedServers.has(provider.id)) continue;
       const row = rows.find((r) => r.kind === 'builtin' && (r.config as { server?: unknown }).server === provider.id) ?? null;
       if (row && (row.status !== 'active' || denied.has(row.id))) continue;
       servers.push({ name: provider.id, connectorId: row?.id ?? provider.id, builtin: provider, connector: row, grant: row ? (grants.get(row.id) ?? null) : null });
@@ -129,7 +140,8 @@ export class AccessResolver {
     let defs: ToolDef[];
     const annotations = new Map<string, UpstreamTool['annotations']>();
     if (server.builtin) {
-      defs = await server.builtin.tools(ctx);
+      const held = this.deps.pluginGate?.(scope.orgId, scope.agentId).deniedTools.get(server.name);
+      defs = (await server.builtin.tools(ctx)).filter((d) => !held?.has(d.name));
     } else {
       const connector = server.connector!;
       const upstream = await this.pool.tools(this.credentials(scope, connector, server.grant));

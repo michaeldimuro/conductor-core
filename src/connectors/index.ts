@@ -64,6 +64,7 @@ export function createConnectorGateway(kernel: Kernel, deps: ConnectorGatewayDep
     oauthStatus: (orgId, connectorId) => oauth.status(id(orgId, 'org id'), id(connectorId, 'connector id')),
     oauthSignOut: (orgId, connectorId, actor) => oauth.signOut(id(orgId, 'org id'), id(connectorId, 'connector id'), actor),
     registerBuiltin: (provider) => access.registerBuiltin(provider),
+    setPluginGate: (gate) => access.setPluginGate(gate),
     listTools: (ctx) => calls.listTools(ctx),
     callTool: (ctx, qualifiedName, args) => calls.callTool(ctx, qualifiedName, args),
     snapshot: async (orgId, agentId) => access.snapshot(orgId, agentId),

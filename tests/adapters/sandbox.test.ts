@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunContext, RunEvent } from '../../src/contracts/adapter.js';
 import { ProcessAdapter } from '../../src/adapters/index.js';
-import { findExecutable, minimalEnv, runProcess } from '../../src/adapters/shared/proc.js';
+import { findExecutable, minimalEnv, runProcess, withPlugins } from '../../src/adapters/shared/proc.js';
 import {
   agentSandbox, buildAgentSandboxProfile, inferConductorHome, planSandbox, RUN_TMP_PREFIX, sandboxAvailability,
 } from '../../src/adapters/shared/sandbox.js';
@@ -181,6 +181,24 @@ http.get('http://127.0.0.1:${port}/', (res) => { let b = ''; res.on('data', (d) 
       rmSync(own, { recursive: true, force: true });
       rmSync(other, { recursive: true, force: true });
     }
+  });
+
+  it('lets an attached plugin\'s commands run from inside Conductor\'s home, and its cache take writes', async () => {
+    const plugin = join(fx.home, 'plugins', 'yt-dlp');
+    mkdirSync(join(plugin, 'versions', '1', 'bin'), { recursive: true });
+    mkdirSync(join(plugin, 'cache'), { recursive: true });
+    writeFileSync(join(plugin, 'versions', '1', 'bin', 'yt-dlp'), '#!/bin/sh\necho plugin-ran\necho cached > "$1/model.bin" && echo cache-written\n', { mode: 0o755 });
+    const bin = join(plugin, 'versions', '1', 'bin');
+    const spec = planSandbox(fx.ctx({ plugins: { ids: ['yt-dlp'], binDirs: [bin], readPaths: [join(plugin, 'versions', '1')], writePaths: [join(plugin, 'cache')], env: {} } })).spec ?? undefined;
+    let out = '';
+    await runProcess({
+      command: '/bin/sh', args: ['-c', `yt-dlp "${join(plugin, 'cache')}"; cat "${fx.token}" 2>/dev/null && echo LEAK || echo token-denied`],
+      cwd: fx.workspace, env: withPlugins(minimalEnv(), { binDirs: [bin], env: {} }), sandbox: spec, onStdoutLine: (l) => (out += `${l}\n`),
+    });
+    expect(out).toContain('plugin-ran');
+    expect(out).toContain('cache-written');
+    expect(out).toContain('token-denied');
+    expect(out).not.toContain('LEAK');
   });
 
   it('keeps the "command not found" contract under the sandbox', async () => {

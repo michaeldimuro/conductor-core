@@ -23,6 +23,7 @@ export const NAV_GROUPS: ReadonlyArray<{ label: string; items: ReadonlyArray<Nav
       { to: '/chart', label: 'Org chart', key: 'c', icon: 'chart', keywords: 'departments hire reporting' },
       { to: '/skills', label: 'Skills', key: 's', icon: 'skills', keywords: 'procedures playbook' },
       { to: '/connectors', label: 'Connectors', key: 'n', icon: 'connectors', keywords: 'tools mcp integrations' },
+      { to: '/plugins', label: 'Plugins', key: 'p', icon: 'plugins', keywords: 'hyperframes whisper yt-dlp ffmpeg playwright devtools elevenlabs cli install update versions' },
     ],
   },
   {

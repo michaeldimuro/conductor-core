@@ -23,6 +23,7 @@ import { reachRoutes, type GatewayControl } from './routes/reach.js';
 import { revisionRoutes } from './routes/revisions.js';
 import { agentRoutes, mcpRoute } from './routes/agent.js';
 import { voiceRoutes } from './routes/voice.js';
+import { pluginRoutes } from './routes/plugins.js';
 import { inboundWebhookRoutes } from './webhooks/inbound.js';
 import { startOutboundWebhooks } from './webhooks/outbound.js';
 import { API_PREFIX, type BindInfo, type HealthResponse } from './types.js';
@@ -137,6 +138,7 @@ export async function createApiServer(services: Services, opts: ApiServerOptions
     reachRoutes(api, s, opts.gateways);
     providerRoutes(api, s);
     voiceRoutes(api, s);
+    pluginRoutes(api, s);
     revisionRoutes(api, s, () => void opts.gateways?.reload().catch((err) => log.warn({ err }, 'gateway reload failed')));
     agentRoutes(api, s);
     takeoverRoutes(api, s, guard);

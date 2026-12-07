@@ -4,7 +4,7 @@ import type { AdapterCapabilities, AgentAdapter, Health, RunContext, RunEvent, R
 import { AdapterError } from '../shared/errors.js';
 import { parseRunEvent } from '../shared/events.js';
 import { ActiveRuns, withRun } from '../shared/guard.js';
-import { findExecutable, minimalEnv, runProcess } from '../shared/proc.js';
+import { findExecutable, minimalEnv, runProcess, withPlugins } from '../shared/proc.js';
 import { agentSandbox, sandboxConfigJsonSchema } from '../shared/sandbox.js';
 
 const RESERVED_ENV = /^CONDUCTOR_(API_URL|RUN_TOKEN|RUN_ID|ISSUE_ID|MCP_URL|AGENT_ID|ORG_ID|MODEL|SYSTEM_PROMPT_FILE)$/;
@@ -54,7 +54,7 @@ function childEnv(ctx: RunContext, cfg: Config): Record<string, string> {
     const value = ctx.secrets[secretName];
     if (value !== undefined && !RESERVED_ENV.test(envName)) extra[envName] = value;
   }
-  return minimalEnv({
+  return withPlugins(minimalEnv({
     ...extra,
     CONDUCTOR_API_URL: ctx.apiBaseUrl,
     // The run-token agent API (GET me, GET tools, POST tools/<server>__<tool>), so a script needs no path knowledge.
@@ -66,7 +66,7 @@ function childEnv(ctx: RunContext, cfg: Config): Record<string, string> {
     CONDUCTOR_AGENT_ID: ctx.agentId,
     CONDUCTOR_ORG_ID: ctx.orgId,
     ...(ctx.model ? { CONDUCTOR_MODEL: ctx.model } : {}),
-  });
+  }), ctx.plugins);
 }
 
 /**

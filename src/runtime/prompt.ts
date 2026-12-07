@@ -35,6 +35,8 @@ export interface SystemPromptInput {
   trackers?: Array<{ slug: string; name: string; itemLabel: string; open: number; total: number; stages: string[] }>;
   /** The org's workspace apps (micro apps agents built into the dashboard). */
   apps?: Array<{ slug: string; name: string; description: string; version: number; mounts: string[]; backend?: string[] | null }>;
+  /** Plugins attached to the agent (installed tools beyond Conductor's own). */
+  plugins?: Array<{ id: string; name: string; version: string | null; usage: string; viaRunTool: boolean }>;
 }
 
 /** Persona + standing memory + skill index + operating rules. Stable across a run. */
@@ -75,6 +77,13 @@ export function buildSystemPrompt(i: SystemPromptInput): string {
       'Record new relations you learn (who sells what, prices agreed, who decides) with `conductor-memory__memory_link`.');
   }
 
+  if (i.plugins?.length) {
+    parts.push(
+      '\n## Plugins attached to you',
+      'Installed and kept up to date by Conductor. Use them for the work they are listed for, ahead of hand-rolled alternatives. Never install, update or replace them yourself (no npx, npm i, pip or downloads of these tools).',
+      ...i.plugins.map((p) => `- ${p.name}${p.version ? ` ${p.version}` : ''}: ${p.usage}`),
+    );
+  }
   if (i.skills.length) {
     parts.push(
       '\n## Skills',

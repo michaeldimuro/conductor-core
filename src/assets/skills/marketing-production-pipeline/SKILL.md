@@ -26,7 +26,7 @@ Open one parent issue per campaign or content batch with the **direction brief**
 - Channel(s) and formats (e.g. LinkedIn: 1 native vertical video + 2 text/image posts).
 - The message in one sentence, the call to action and its exact tracked link.
 - Constraints: claims that need evidence, approvals that apply, deadline, budgets (ElevenLabs characters, generation credits).
-- For ads and videos: what of the product to show (the internals the customer gets, from a demo workspace with sample data, not the marketing site) and where that footage comes from.
+- For ads and videos: what of the product to show (the internals the customer gets, from a demo workspace with sample data, not the marketing site) and where that footage comes from, plus any reference videos to match (links or files: the writer and creator break them down with the `video-analysis` skill).
 
 Then create the three child issues in one go, each with the lead as reviewer, in status **todo**, chained with `blockedBy`:
 
@@ -55,7 +55,7 @@ Deliver it as a short baseline document on the baseline issue. It is the writer'
 Write everything the audience reads or hears, following the brief and the baseline. The creator does not write or change copy.
 
 - **Post copy** for each post: the exact text as it will be published, with the CTA and tracked link, and alt text for each visual.
-- **Video script**: one continuous narration, written to be spoken fast and with energy, then broken into beats. The creator voices the narration in one take and builds a UI-story video on it (motion-graphics skill, "Ad creative: the house standard"):
+- **Video script**: one continuous narration, written to be spoken fast and with energy, then broken into beats. The creator voices the narration in one take and builds the video on it in HyperFrames, to the ad standard below. When the brief names a reference video, break it down first (`video-analysis`) and match its pace and shape, not its words:
 
   **The narration.** Spoken, conversational and punchy: short sentences, "you", concrete numbers, no corporate phrasing. About 4 words a second (a 45 s ad is about 180 words). Tell a story, not a feature list:
   1. Hook (0–3 s): a desire hook, often as a question ("Four finalists, one offer: who actually uses AI well?").
@@ -92,16 +92,42 @@ Every claim must come from the baseline's allowed claims. Hand the copy and scri
 
 ## Stage 4: Production (creator)
 
-Produce the media from the accepted script, exactly:
+Produce the media from the accepted script, exactly, with the plugins attached to you (the Plugins page lists them):
 
-- Footage with `browser-video-capture`, graphics and cards with `motion-graphics`, in the brand and the formats in the brief.
-- Voiceover: voice the script's lines word for word with `conductor-voice__voiceover` (`lines`, one file per scene id), using the voice style asked for (`list_voices`). Never write, reword or extend the script; if a line does not fit its scene or reads badly aloud, raise it on the issue with a suggested fix and wait for the writer.
-- Edit with `video-post-production`: cut each scene to its voiceover line, choose cuts or transitions per the script, mix the voice, burn in the captions.
-- Deliver the package with a manifest (files, sizes, durations, tools, voice id, characters billed) and frames you checked.
+| Job | Tool | Skill |
+|---|---|---|
+| Study a reference video | yt-dlp, ffmpeg, Whisper | `video-analysis` |
+| Real product screens, as reference for the scenes or as footage | Conductor's browser | `browser-video-capture` |
+| Voiceover | ElevenLabs (`conductor-voice__voiceover`, delivery energetic) | `video-post-production` |
+| Word timings and captions | Whisper | `whisper-captions` |
+| Motion graphics: the scenes, kinetic captions, data, transitions | HyperFrames | `hyperframes`, `hyperframes-registry`, `media-use`, `hyperframes-cli` |
+| Cuts, joins, mix, loudness, formats | ffmpeg | `video-post-production` |
+
+- Build the video as a HyperFrames composition timed on the narration's Whisper transcript, to the ad standard below. Start from the `hyperframes` skill's work loop and use registry blocks before hand-building a visual. Rebuild the product's screens as scenes from the real app (its labels, figures and labelled sample data); recordings are reference, or footage placed inside a scene.
+- Run HyperFrames, Whisper and yt-dlp with `conductor-plugins__run`; never through npx or an install of your own.
+- Voiceover: voice the narration word for word in one take. Never write, reword or extend the script; if a line reads badly aloud or does not fit its beat, raise it on the issue with a suggested fix and wait for the writer.
+- Check with `hyperframes check --json` and `snapshot` frames, render, then finish with ffmpeg (audio, loudness, formats).
+- Deliver the package with a manifest (files, sizes, durations, tools and versions, voice id, characters billed), the HyperFrames project, the measured standard (words per second, contact sheet) and the frames you checked.
+
+## The ad standard
+
+Taken from the reference ads the owner approved. An ad that misses one of these goes back.
+
+| | Standard | Not acceptable |
+|---|---|---|
+| Voice | energetic, 3.5–4.5 words a second, one continuous narration | a flat read at about 2 words a second, or one stilted clip per slide |
+| Picture | something new every 2–3 s (a new scene, a row popping in, a number counting, a click); nothing ever still | a card or screenshot held 4–6 s with nothing moving |
+| Captions | kinetic, word by word on the Whisper timings, key words highlighted in the brand accent, large and inside safe areas | small subtitles along the bottom, or none |
+| Visuals | purpose-built scenes rebuilt from the real product, simplified to what the line needs, readable at phone size | raw screenshots or recordings shrunk into the frame, empty space |
+| Cause and effect | the voice says a number and it counts up; names an action and the cursor clicks it | picture and words unrelated |
+| Rhythm | dark scenes with one or two light ones; the accent only on what matters | one static colour field |
+| Length | 30–60 s, as long as the story needs | — |
+
+Measure before handing in: `wordsPerSecond` from the Whisper transcript, a contact sheet at two frames a second with a change at least every 3 s (`video-analysis` measure script), captions landing on the spoken words, text readable with the frame shrunk to 360 px wide.
 
 ## Stage 5: QA and approval (lead)
 
-Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. The script opens on a desire hook (an outcome the buyer wants, tied to a character, not a tip or teaser); send back any that opens on information. Hold the video to the house standard in the motion-graphics skill: an energetic voice at 3.5 words a second or faster, word-timed kinetic captions, something new on screen every 2–3 s, readable purpose-built UI cards, and nothing still. Send back anything that plays like slides or a screen recording. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
+Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. The script opens on a desire hook (an outcome the buyer wants, tied to a character, not a tip or teaser); send back any that opens on information. Hold the video to the ad standard above (measure it, do not eyeball it): an energetic voice at 3.5 words a second or faster, word-timed kinetic captions, something new on screen every 2–3 s, readable purpose-built scenes, and nothing still. Send back anything that plays like slides or a screen recording. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
 
 ## Working on the issues: quiet, by status
 

@@ -19,7 +19,7 @@ async function serve(): Promise<void> {
     process.env.CONDUCTOR_VAULT_KEY = readFileSync(keyFile, 'utf8').trim();
   }
 
-  const daemon = await startDaemon();
+  const daemon = await startDaemon({ pluginChecks: true });
   const log = daemon.services.kernel.log;
   // What FR-1 is measured against: process launch → API reachable.
   log.info({ sinceProcessStartMs: Math.round(process.uptime() * 1000), startupMs: daemon.startupMs }, 'conductord start time');
