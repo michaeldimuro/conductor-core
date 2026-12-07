@@ -37,6 +37,8 @@ export interface DomainEvents {
   'issue.assigned': { orgId: string; issueId: string; agentId: string };
   'issue.updated': { orgId: string; issueId: string; status: string };
   'issue.done': { orgId: string; issueId: string };
+  /** A done or cancelled issue went back to an open status, keeping its assignee. */
+  'issue.reopened': { orgId: string; issueId: string; agentId: string };
   /** A reviewer's verdict on an in_review issue (feeds run grading, scorecards and skill adaptation). */
   'issue.reviewed': { orgId: string; issueId: string; outcome: 'accepted' | 'edited' | 'rejected' };
   'comment.created': { orgId: string; issueId: string; commentId: string; mentions: string[] };

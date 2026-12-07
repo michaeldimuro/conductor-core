@@ -26,6 +26,7 @@ export function wireTriggers(k: Kernel, d: RuntimeDeps, s: Scheduler, executor: 
   // Reassignment reopens the issue for its new holder (work/status `statusForNewHolder`), so this wake finds it workable —
   // or, handed to its reviewer while in review, runs the review.
   on('issue.assigned', (e) => void s.wake(e.orgId, e.agentId, { trigger: 'assignment', issueId: e.issueId, triggerNote: 'You were assigned an issue.' }));
+  on('issue.reopened', (e) => void s.wake(e.orgId, e.agentId, { trigger: 'assignment', issueId: e.issueId, triggerNote: 'Your issue was reopened: read the latest comments for what changed.' }));
 
   on('comment.created', (e) => {
     const c = k.db.select().from(comments).where(and(eq(comments.id, e.commentId), eq(comments.orgId, e.orgId))).get();

@@ -32,6 +32,13 @@ export function settleIssue(k: Kernel, d: RuntimeDeps, journal: RunJournal, s: S
   const agentActor: Actor = { kind: 'agent', id: s.agent.id, runId: s.runId };
   const threshold = d.options?.failureEscalationThreshold ?? 3;
 
+  // The run gave the issue away (handed it off, or it was reassigned) and another holder may already be
+  // working it: nothing here is this run's to settle, and the acceptance gate is not this run's delivery.
+  if (issue.assigneeAgentId !== s.agent.id || (issue.checkoutLock !== null && issue.checkoutLock !== s.runId)) {
+    work.release(s.orgId, s.issueId, s.runId);
+    return;
+  }
+
   // The agent reported for itself.
   if (issue.status !== 'in_progress') {
     work.release(s.orgId, s.issueId, s.runId);

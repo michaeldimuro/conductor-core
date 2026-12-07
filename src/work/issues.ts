@@ -269,6 +269,8 @@ export function applyChanges(
   });
   if (row.assigneeAgentId && row.assigneeAgentId !== issue.assigneeAgentId) {
     ctx.emit('issue.assigned', { orgId: row.orgId, issueId: row.id, agentId: row.assigneeAgentId });
+  } else if (row.assigneeAgentId && statusChanged && isClosed(issue.status) && !isClosed(nextStatus)) {
+    ctx.emit('issue.reopened', { orgId: row.orgId, issueId: row.id, agentId: row.assigneeAgentId });
   }
   ctx.emit('issue.updated', { orgId: row.orgId, issueId: row.id, status: row.status });
   if (statusChanged && row.status === 'done') ctx.emit('issue.done', { orgId: row.orgId, issueId: row.id });
@@ -362,8 +364,18 @@ export function updateIssue(
   });
 }
 
+/**
+ * Assigning an open issue to the agent that already holds it changes nothing,
+ * so it re-sends the assignment instead: the agent is woken on the issue again
+ * (unless a run of it is working the issue right now).
+ */
 export function assign(ctx: WorkCtx, orgId: string, issueId: string, agentId: string | null, actor: Actor): Issue {
-  return updateIssue(ctx, orgId, issueId, { assigneeAgentId: agentId }, actor, 'issue.assigned');
+  const before = getIssue(ctx, orgId, issueId);
+  const updated = updateIssue(ctx, orgId, issueId, { assigneeAgentId: agentId }, actor, 'issue.assigned');
+  if (agentId && before.assigneeAgentId === agentId && !isClosed(updated.status) && updated.checkoutLock === null) {
+    ctx.emit('issue.assigned', { orgId, issueId: updated.id, agentId });
+  }
+  return updated;
 }
 
 const likeEscape = (term: string): string => term.replace(/[\\%_]/g, (c) => `\\${c}`);
