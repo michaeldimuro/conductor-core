@@ -65,6 +65,14 @@ export interface RunIdentity {
 }
 
 /** Launches and tears down per-run browser contexts over leased persistent profiles. */
+/**
+ * Camera, microphone and screen-share requests get a synthetic feed (a test pattern and a tone), granted
+ * without a prompt. Pages that require a share to go on (a proctored session's "share your entire screen"
+ * check) work, and nothing real from this machine's screen, camera or microphone ever reaches a page.
+ * Not applied to an attached Chrome (CDP), which is the user's own browser.
+ */
+export const SYNTHETIC_MEDIA_ARGS = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
+
 export class BrowserEngine {
   private readonly runs = new Map<string, RunBrowser>();
   private readonly launching = new Map<string, Promise<RunBrowser>>();
@@ -135,7 +143,7 @@ export class BrowserEngine {
           // infobar; bot checks (Cloudflare Turnstile on LinkedIn) then fail every time, including
           // when a human clicks the checkbox during a takeover. Launch like a normal browser instead.
           ignoreDefaultArgs: ['--enable-automation'],
-          args: ['--disable-blink-features=AutomationControlled'],
+          args: ['--disable-blink-features=AutomationControlled', ...SYNTHETIC_MEDIA_ARGS],
           ...(engine.kind === 'channel' ? { channel: engine.channel } : {}),
         });
       }

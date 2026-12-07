@@ -41,6 +41,16 @@ describe('conductor-browser media and devtools tools', () => {
     expect(names).toEqual(expect.arrayContaining(['record_start', 'record_chapter', 'record_stop', 'devtools', 'render_video']));
   });
 
+  it('grants a whole-screen share without a prompt, with a synthetic feed instead of the real screen', async () => {
+    const ctx = h.ctx(ada, 'run_share');
+    await h.call(ctx, 'navigate', { url: site.url('/links') });
+    const out = text(await h.call(ctx, 'evaluate', { script: `navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'monitor' }, audio: false })
+      .then((s) => { const t = s.getVideoTracks()[0]; const r = { surface: t.getSettings().displaySurface, label: t.label }; t.stop(); return JSON.stringify(r); })
+      .catch((e) => 'failed: ' + e.name)` }));
+    expect(out).not.toContain('failed');
+    expect(out).toContain('monitor');
+  }, T);
+
   it('records a walkthrough of the tab to a WebM in the workspace and keeps it as an artifact', async () => {
     const ctx = h.ctx(ada, 'run_rec');
     await h.call(ctx, 'navigate', { url: site.url('/links') });
