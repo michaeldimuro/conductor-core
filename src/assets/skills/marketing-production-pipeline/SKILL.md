@@ -46,7 +46,7 @@ Establish what kind of content can and should be made, from evidence, before any
 - **Audience signal**: the questions, objections and words buyers actually use (sales notes, replies, comments, search terms).
 - **Allowed claims**: the product facts and figures that are verified and where each comes from; claims that must not be made.
 - **Figures for graphics**: the numbers a chart or stat card may show, each with its source, or the product's own labelled sample data (and the label to show).
-- **Recommendation**: the format, length, hook pattern and posting time to use, and what to avoid, each tied to a finding; one experiment to learn from this batch.
+- **Recommendation**: the format, length, hook pattern (the outcome buyers want most, in their own words, for a desire hook) and posting time to use, and what to avoid, each tied to a finding; one experiment to learn from this batch.
 
 Deliver it as a short baseline document on the baseline issue. It is the writer's brief.
 
@@ -68,6 +68,18 @@ Write everything the audience reads or hears, following the brief and the baseli
   Voiceover runs at about 2.5 words per second, so a 6 s scene holds about 15 words. Mark the scenes that cut directly and any that need a transition, and why (see video-post-production). Name the voice style you want (e.g. "warm, confident, mid-pace, American").
 - **Captions**: the script's lines are the caption text; most social video autoplays muted, so captions are always burned in or shipped as SRT.
 
+### Hooks: the desire hook
+
+The first line of every video and post is a hook, and it decides who keeps watching. Write desire hooks, not info hooks:
+
+1. **Lead with the outcome the viewer wants**, not with information. An info hook teases tips or secrets ("3 ways to test AI skills in interviews"); it draws curious viewers who rarely buy. A desire hook names a result the buyer secretly wants ("Here's how to know which finalist actually uses AI well, before you make the offer"); it draws the people who have the problem. Be specific: a concrete result, a number, a timeframe.
+2. **Tie the outcome to a relatable character**: the viewer ("you"), the buyer's situation ("a hiring manager with four finalists and one offer"), or a third party. A character makes the outcome feel real.
+3. **Leave the how unanswered in the hook.** When the path to the outcome isn't obvious, the rest of the video (and the product) is what they want.
+
+Truth still rules: the outcome must be one the product verifiably delivers, from the baseline's allowed claims. A third party is a real customer with written approval, or clearly framed as a scenario ("Picture…") or labelled sample data; never invent a named person's results. Write two or three candidate hooks and mark the one you recommend; the lead picks.
+
+**Script shape that follows a desire hook**: the hook (outcome + character, 0–3 s) → the method named, if there is one → numbered steps, each shown with a weak and a strong example or a before and after → proof (a real result, or the product producing one) → the CTA. Number the steps on screen so the viewer always knows where they are.
+
 Every claim must come from the baseline's allowed claims. Hand the copy and script to the lead for review; once accepted it is frozen: later changes go back through the writer.
 
 ## Stage 4: Production (creator)
@@ -81,7 +93,7 @@ Produce the media from the accepted script, exactly:
 
 ## Stage 5: QA and approval (lead)
 
-Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
+Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. The script opens on a desire hook (an outcome the buyer wants, tied to a character, not a tip or teaser); send back any that opens on information. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
 
 ## Working on the issues: quiet, by status
 
