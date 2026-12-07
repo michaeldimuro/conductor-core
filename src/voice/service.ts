@@ -4,7 +4,7 @@ import type { OrgService } from '../contracts/org-work.js';
 import { OWNER } from '../contracts/types.js';
 import { settings } from '../db/schema/index.js';
 import { ConductorError, invalid } from '../shared/errors.js';
-import { createElevenLabsClient, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, type ElevenLabsClient, type SpeechStream } from './elevenlabs.js';
+import { createElevenLabsClient, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, type ElevenLabsClient, type SpeechStream, type TimedSpeech, type VoiceSettings } from './elevenlabs.js';
 import { STT_MODELS, TTS_MODELS, type TranscriptResult, type TtsModel, type VoiceConfig, type VoiceConfigPatch, type VoiceOption, type VoiceStatus } from './types.js';
 
 export const VOICE_SETTING_KEY = 'voice.config';
@@ -34,6 +34,8 @@ export interface VoiceService {
   listVoices(opts?: { refresh?: boolean }): Promise<VoiceOption[]>;
   /** `model` overrides the install's chat TTS model (e.g. a higher-quality one for video narration). */
   speak(req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel }, signal?: AbortSignal): Promise<SpeechStream>;
+  /** Speech plus the time each character is spoken, with optional voice settings (narration for videos). */
+  speakTimed(req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel; settings?: VoiceSettings }, signal?: AbortSignal): Promise<TimedSpeech>;
   transcribe(audio: Buffer, mime: string, signal?: AbortSignal): Promise<TranscriptResult>;
 }
 
@@ -90,6 +92,15 @@ export function createVoiceService(k: Kernel, deps: { org: OrgService; client?: 
     return (agentId ? c.agentVoices[agentId] : undefined) ?? c.defaultVoiceId ?? FALLBACK_VOICE_ID;
   };
 
+  const checkSpeech = (req: { text: string; agentId?: string | null; voiceId?: string | null }): { text: string; voiceId: string } => {
+    const text = req.text.trim();
+    if (!text) throw invalid('text is empty');
+    if (text.length > MAX_SPEECH_CHARS) throw invalid(`text is longer than ${MAX_SPEECH_CHARS} characters; split it into sentences`);
+    const voiceId = req.voiceId ?? voiceFor(req.agentId ?? null);
+    if (!VOICE_ID.test(voiceId)) throw invalid('voiceId is not an ElevenLabs voice id');
+    return { text, voiceId };
+  };
+
   return {
     status,
     voiceFor,
@@ -131,12 +142,13 @@ export function createVoiceService(k: Kernel, deps: { org: OrgService; client?: 
     },
 
     async speak(req, signal) {
-      const text = req.text.trim();
-      if (!text) throw invalid('text is empty');
-      if (text.length > MAX_SPEECH_CHARS) throw invalid(`text is longer than ${MAX_SPEECH_CHARS} characters; split it into sentences`);
-      const voiceId = req.voiceId ?? voiceFor(req.agentId ?? null);
-      if (!VOICE_ID.test(voiceId)) throw invalid('voiceId is not an ElevenLabs voice id');
+      const { text, voiceId } = checkSpeech(req);
       return client.speak(await apiKey(), { text, voiceId, model: req.model ?? load().ttsModel }, signal);
+    },
+
+    async speakTimed(req, signal) {
+      const { text, voiceId } = checkSpeech(req);
+      return client.speakTimed(await apiKey(), { text, voiceId, model: req.model ?? load().ttsModel, ...(req.settings ? { settings: req.settings } : {}) }, signal);
     },
 
     async transcribe(audio, mime, signal) {

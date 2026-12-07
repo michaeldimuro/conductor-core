@@ -56,12 +56,14 @@ Without the system ffmpeg, use hard cuts, and build any fades into the rendered 
 
 The script comes from the writer (see `marketing-production-pipeline`); you voice it, you never write or change it.
 
-1. Voice the lines: `conductor-voice__voiceover { lines: [{ id: "scene-1", text: "…" }, …], voiceId, path: "vo" }` writes `vo/scene-1.mp3` and so on, with approximate durations. Pick the voice with `conductor-voice__list_voices` to match the requested style, and use the same voice for the whole piece. `eleven_multilingual_v2` (the default) is natural narration; `eleven_v3` is more expressive. ElevenLabs bills per character, so voice only the accepted script, and keep the characters used in the manifest.
-2. Fit picture to voice: measure each line with ffprobe, then cut each scene to at least its line's length plus about 0.3 s of air. Re-record or re-render a scene rather than speeding up the voice.
-3. Place each line at its scene's start (ms) and mix, music (if any, licensed) ducked under the voice:
+**Ads and social explainers (the default): one continuous narration under a UI story.**
+1. Voice the whole narration in one call: `conductor-voice__voiceover { text: "<the accepted narration>", delivery: "energetic", voiceId, path: "vo/narration.mp3" }`. It writes `vo/narration.mp3` and `vo/narration.words.json` (every word with its start and end in ms) and reports `wordsPerSecond`; aim for 3.5–4.5. Pick the voice with `conductor-voice__list_voices` to match the requested style. `eleven_multilingual_v2` (the default) is natural; `eleven_v3` is the most expressive. ElevenLabs bills per character, so voice only the accepted script, and record the characters used in the manifest.
+2. Build the picture on the words file (motion-graphics `ui-story.html`), render it at the narration's length plus about 0.6 s, then mux: `ffmpeg -i story.mp4 -i vo/narration.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`. Music, if any (licensed), sits about 18 dB under the voice: `-filter_complex "[2:a]volume=0.12[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]" -map 0:v -map "[a]"`.
+3. The captions are in the picture (kinetic, word-timed), so do not burn in a second set. Ship an SRT built from the words file for platforms that read one.
+4. Normalise the loudness (below).
+
+**Per-scene lines** (only for pieces cut from separate shots): `lines: [{ id: "scene-1", text: "…" }, …]` writes one MP3 and one words file per line; measure each with ffprobe, cut each scene to its line plus about 0.3 s, then place each line at its scene's start and mix:
 `ffmpeg -i video.mp4 -i vo/scene-1.mp3 -i vo/scene-2.mp3 -filter_complex "[1:a]adelay=300:all=1[l1];[2:a]adelay=3300:all=1[l2];[l1][l2]amix=inputs=2:duration=longest:normalize=0,apad[vo]" -map 0:v -map "[vo]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`
-   With music: `[3:a]volume=0.15[m];[vo][m]amix=inputs=2:duration=first:normalize=0[a]`, or duck it under the voice with `sidechaincompress`.
-4. Normalise the loudness (below) and burn in captions whose timing matches each line's start and length.
 
 Without a `conductor-voice` tool (no ElevenLabs key in Settings → Voice), deliver the video with burned-in captions and say that the voiceover was not produced.
 

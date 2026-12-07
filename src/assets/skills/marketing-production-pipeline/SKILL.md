@@ -55,17 +55,25 @@ Deliver it as a short baseline document on the baseline issue. It is the writer'
 Write everything the audience reads or hears, following the brief and the baseline. The creator does not write or change copy.
 
 - **Post copy** for each post: the exact text as it will be published, with the CTA and tracked link, and alt text for each visual.
-- **Video script**, scene by scene, in this table (the creator builds the video from it, and the line ids name the voiceover files):
+- **Video script**: one continuous narration, written to be spoken fast and with energy, then broken into beats. The creator voices the narration in one take and builds a UI-story video on it (motion-graphics skill, "Ad creative: the house standard"):
 
-  | id | seconds | type | on screen (visual) | on-screen text | voiceover line |
+  **The narration.** Spoken, conversational and punchy: short sentences, "you", concrete numbers, no corporate phrasing. About 4 words a second (a 45 s ad is about 180 words). Tell a story, not a feature list:
+  1. Hook (0–3 s): a desire hook, often as a question ("Four finalists, one offer: who actually uses AI well?").
+  2. The wrong answers or the pain, fast ("Not the résumé. Not the interview. Everyone says they use AI.").
+  3. "Picture this": a concrete scenario with numbers and a relatable character (a clearly framed scenario or labelled sample data).
+  4. The turn: the moment it clicks, ideally one quotable line.
+  5. The product doing it, as steps or a before and after, with proof (real figures or labelled sample data).
+  6. A punchline, then the CTA.
+
+  **The beats**, in this table (the creator builds one card per beat; a beat lasts 2–4 s):
+
+  | beat | starts on the word | card: what the product UI shows | moves on cue | highlight words | narration |
   |---|---|---|---|---|---|
-  | scene-1 | 0–2 | bold statement | "AI skill is easy to claim." | AI skill is easy to claim | AI skill is easy to claim. |
-  | scene-2 | 2–7 | product internals | the candidate's task workspace in a device frame, callout on the budget meter | Same task, same budget | Every candidate gets the same real task… |
-  | scene-3 | 7–11 | data viz | sample report scores, one bar highlighted (label: Sample data) | Scored against an expert | …and a score you can compare. |
+  | 1 | Four | finalists list: 4 sample candidates, "1 offer" badge | rows pop in one by one; badge pulses on "offer" | AI | Four finalists. One offer. Who actually uses AI well? |
+  | 2 | Give | "same conditions" card: task, model, budget | each row appears as it is named | same | Give every finalist the same real task, the same model, the same budget. |
+  | 3 | Sam | token-budget meter for one candidate | count to 1,000,000 tokens; bar fills to half; "10:00" appears on "minutes" | half | Sam burns half the budget in ten minutes. |
 
-  Types: bold statement, product internals, data viz, explainer graphic, proof, CTA (see the motion-graphics skill). For an ad, mix them: open on a bold statement, spend most of the time on the product's internals and what it produces, show results as data, close on the CTA; the marketing site is at most a brief establishing shot.
-
-  Voiceover runs at about 2.5 words per second, so a 6 s scene holds about 15 words. Mark the scenes that cut directly and any that need a transition, and why (see video-post-production). Name the voice style you want (e.g. "warm, confident, mid-pace, American").
+  Every beat names the product screen it is rebuilt from, so the card shows real labels. Mark one or two beats as light scenes for contrast. Name the voice ("energetic, warm, mid-30s, American").
 - **Captions**: the script's lines are the caption text; most social video autoplays muted, so captions are always burned in or shipped as SRT.
 
 ### Hooks: the desire hook
@@ -93,7 +101,7 @@ Produce the media from the accepted script, exactly:
 
 ## Stage 5: QA and approval (lead)
 
-Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. The script opens on a desire hook (an outcome the buyer wants, tied to a character, not a tip or teaser); send back any that opens on information. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
+Check the package against the brief: message, brand, formats, captions, claims (each traceable to the baseline), CTA and link. The script opens on a desire hook (an outcome the buyer wants, tied to a character, not a tip or teaser); send back any that opens on information. Hold the video to the house standard in the motion-graphics skill: an energetic voice at 3.5 words a second or faster, word-timed kinetic captions, something new on screen every 2–3 s, readable purpose-built UI cards, and nothing still. Send back anything that plays like slides or a screen recording. Watch the whole video at full size and check that it shows the product's internals as planned (not just the marketing site), that no frame cuts text off at its edges, that motion is smooth, that sample data is labelled, and that the voice and captions land on their scenes. Then send the approver the exact copy and the final assets together. Publishing happens only after explicit approval of that exact copy and those assets, through the normal publishing process. Record what was published, where and when, and hand the post-publication numbers back to the analyst for the next baseline.
 
 ## Working on the issues: quiet, by status
 

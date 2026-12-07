@@ -7,10 +7,28 @@ export const MAX_SPEECH_CHARS = 2_500;
 /** Largest recorded utterance accepted for transcription (about 10 minutes of Opus). */
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
+/** ElevenLabs voice_settings. Lower stability and higher style sound livelier; speed runs 0.7–1.2. */
+export interface VoiceSettings {
+  stability: number;
+  similarityBoost: number;
+  style: number;
+  speed: number;
+  speakerBoost: boolean;
+}
+
 export interface SpeechRequest {
   text: string;
   voiceId: string;
   model: TtsModel;
+  settings?: VoiceSettings;
+}
+
+/** Speech with the time each character is spoken (seconds from the start of `audio`). */
+export interface TimedSpeech {
+  audio: Buffer;
+  characters: string[];
+  starts: number[];
+  ends: number[];
 }
 
 /** A streamed audio response: pipe `body` straight to the client. */
@@ -22,6 +40,7 @@ export interface SpeechStream {
 export interface ElevenLabsClient {
   listVoices(apiKey: string): Promise<VoiceOption[]>;
   speak(apiKey: string, req: SpeechRequest, signal?: AbortSignal): Promise<SpeechStream>;
+  speakTimed(apiKey: string, req: SpeechRequest, signal?: AbortSignal): Promise<TimedSpeech>;
   transcribe(apiKey: string, audio: Buffer, opts: { model: SttModel; mime: string; signal?: AbortSignal }): Promise<TranscriptResult>;
 }
 
@@ -60,7 +79,11 @@ const extOf = (mime: string): string => {
   return 'webm';
 };
 
-/** Thin REST client for the three ElevenLabs endpoints Conductor uses. `fetchImpl` is injectable for tests. */
+const settingsBody = (s: VoiceSettings | undefined): Record<string, unknown> => (s ? {
+  voice_settings: { stability: s.stability, similarity_boost: s.similarityBoost, style: s.style, speed: s.speed, use_speaker_boost: s.speakerBoost },
+} : {});
+
+/** Thin REST client for the ElevenLabs endpoints Conductor uses. `fetchImpl` is injectable for tests. */
 export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fetch(i, init)): ElevenLabsClient {
   return {
     async listVoices(apiKey) {
@@ -82,11 +105,29 @@ export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fe
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model }),
+        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model, ...settingsBody(req.settings) }),
         ...(signal ? { signal } : {}),
       });
       if (!res.ok || !res.body) throw await failure(res, 'synthesize speech');
       return { contentType: res.headers.get('content-type') ?? 'audio/mpeg', body: res.body };
+    },
+
+    async speakTimed(apiKey, req, signal) {
+      const url = `${API}/v1/text-to-speech/${encodeURIComponent(req.voiceId)}/with-timestamps?output_format=mp3_44100_128`;
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'xi-api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model, ...settingsBody(req.settings) }),
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw await failure(res, 'synthesize speech');
+      const j = (await res.json()) as {
+        audio_base64?: string;
+        alignment?: { characters?: string[]; character_start_times_seconds?: number[]; character_end_times_seconds?: number[] } | null;
+      };
+      if (!j.audio_base64) throw new ConductorError('unavailable', 'ElevenLabs returned no audio');
+      const a = j.alignment ?? {};
+      return { audio: Buffer.from(j.audio_base64, 'base64'), characters: a.characters ?? [], starts: a.character_start_times_seconds ?? [], ends: a.character_end_times_seconds ?? [] };
     },
 
     async transcribe(apiKey, audio, opts) {
