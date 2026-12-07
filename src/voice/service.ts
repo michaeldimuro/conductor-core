@@ -4,7 +4,7 @@ import type { OrgService } from '../contracts/org-work.js';
 import { OWNER } from '../contracts/types.js';
 import { settings } from '../db/schema/index.js';
 import { ConductorError, invalid } from '../shared/errors.js';
-import { createElevenLabsClient, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, type ElevenLabsClient, type SpeechStream, type TimedSpeech, type VoiceSettings } from './elevenlabs.js';
+import { createElevenLabsClient, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, type ElevenLabsClient, type MusicRequest, type SoundEffectRequest, type SpeechStream, type TimedSpeech, type VoiceSettings } from './elevenlabs.js';
 import { STT_MODELS, TTS_MODELS, type TranscriptResult, type TtsModel, type VoiceConfig, type VoiceConfigPatch, type VoiceOption, type VoiceStatus } from './types.js';
 
 export const VOICE_SETTING_KEY = 'voice.config';
@@ -35,8 +35,13 @@ export interface VoiceService {
   /** `model` overrides the install's chat TTS model (e.g. a higher-quality one for video narration). */
   speak(req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel }, signal?: AbortSignal): Promise<SpeechStream>;
   /** Speech plus the time each character is spoken, with optional voice settings (narration for videos). */
-  speakTimed(req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel; settings?: VoiceSettings }, signal?: AbortSignal): Promise<TimedSpeech>;
+  speakTimed(
+    req: { text: string; agentId?: string | null; voiceId?: string | null; model?: TtsModel; settings?: VoiceSettings; seed?: number; previousText?: string; nextText?: string },
+    signal?: AbortSignal,
+  ): Promise<TimedSpeech>;
   transcribe(audio: Buffer, mime: string, signal?: AbortSignal): Promise<TranscriptResult>;
+  soundEffect(req: SoundEffectRequest, signal?: AbortSignal): Promise<Buffer>;
+  music(req: MusicRequest, signal?: AbortSignal): Promise<Buffer>;
 }
 
 /** Parse a stored config defensively: a hand-edited or older row never breaks voice. */
@@ -148,7 +153,23 @@ export function createVoiceService(k: Kernel, deps: { org: OrgService; client?: 
 
     async speakTimed(req, signal) {
       const { text, voiceId } = checkSpeech(req);
-      return client.speakTimed(await apiKey(), { text, voiceId, model: req.model ?? load().ttsModel, ...(req.settings ? { settings: req.settings } : {}) }, signal);
+      return client.speakTimed(await apiKey(), {
+        text, voiceId, model: req.model ?? load().ttsModel,
+        ...(req.settings ? { settings: req.settings } : {}),
+        ...(req.seed !== undefined ? { seed: req.seed } : {}),
+        ...(req.previousText ? { previousText: req.previousText } : {}),
+        ...(req.nextText ? { nextText: req.nextText } : {}),
+      }, signal);
+    },
+
+    async soundEffect(req, signal) {
+      if (!req.text.trim() || req.text.length > 500) throw invalid('describe the sound in 1–500 characters');
+      return client.soundEffect(await apiKey(), req, signal);
+    },
+
+    async music(req, signal) {
+      if (!req.prompt.trim() || req.prompt.length > 2000) throw invalid('describe the music in 1–2000 characters');
+      return client.music(await apiKey(), req, signal);
     },
 
     async transcribe(audio, mime, signal) {

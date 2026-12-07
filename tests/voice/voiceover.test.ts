@@ -12,6 +12,8 @@ const KEY = 'sk_test_voice_key_value';
 let fake: Fake;
 let ws: string;
 let speak: ReturnType<typeof vi.fn>;
+let sfx: ReturnType<typeof vi.fn>;
+let music: ReturnType<typeof vi.fn>;
 let provider: ReturnType<typeof createVoiceToolProvider>;
 let ctx: ToolCallContext;
 
@@ -33,6 +35,8 @@ beforeEach(() => {
     speak: vi.fn(),
     speakTimed: speak as unknown as ElevenLabsClient['speakTimed'],
     transcribe: vi.fn(),
+    soundEffect: (sfx = vi.fn(async () => Buffer.alloc(800, 1))) as unknown as ElevenLabsClient['soundEffect'],
+    music: (music = vi.fn(async () => Buffer.alloc(16_000, 2))) as unknown as ElevenLabsClient['music'],
   };
   const voice = createVoiceService(fake.kernel, { org: fake.org, client });
   provider = createVoiceToolProvider(fake.kernel, voice);
@@ -47,7 +51,7 @@ describe('conductor-voice tools', () => {
   it('are offered only once an ElevenLabs key is stored', async () => {
     expect(await provider.tools(ctx)).toEqual([]);
     await fake.kernel.secrets.set('voice/elevenlabs', KEY);
-    expect((await provider.tools(ctx)).map((t) => t.name)).toEqual(['list_voices', 'voiceover']);
+    expect((await provider.tools(ctx)).map((t) => t.name)).toEqual(['list_voices', 'voiceover', 'sound_effect', 'music']);
   });
 
   it('voices a script into one MP3 in the workspace with the narration model', async () => {
@@ -57,8 +61,9 @@ describe('conductor-voice tools', () => {
       id: 'voiceover', path: join('voiceover', 'voiceover.mp3'), words: join('voiceover', 'voiceover.words.json'), characters: 55, bytes: 1600, approxDurationMs: 100, wordsPerSecond: 90,
     }]);
     expect(readFileSync(join(ws, 'voiceover', 'voiceover.mp3')).length).toBe(1600);
-    // An energetic read by default: lively settings, a little faster than the voice's natural pace.
-    expect(speak.mock.calls[0]![1]).toMatchObject({ voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_multilingual_v2', settings: { stability: 0.3, style: 0.45, speed: 1.1 } });
+    // An energetic read on eleven_v4 by default: lively stability, style left at 0 (ElevenLabs: it destabilises).
+    expect(speak.mock.calls[0]![1]).toMatchObject({ voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_v4', settings: { stability: 0.38, style: 0 } });
+    expect(speak.mock.calls[0]![1]).not.toHaveProperty('previousText');
     // Every word with its time, for captions that land on the word.
     const timed = JSON.parse(readFileSync(join(ws, 'voiceover', 'voiceover.words.json'), 'utf8')) as { words: Array<{ text: string; startMs: number; endMs: number }> };
     expect(timed.words.slice(0, 2)).toEqual([{ text: 'Hiring', startMs: 0, endMs: 60 }, { text: 'for', startMs: 70, endMs: 100 }]);
@@ -79,10 +84,34 @@ describe('conductor-voice tools', () => {
     const out = json(await provider.call(ctx, 'voiceover', { text: sentence.repeat(80), voiceId: 'EXAVITQu4vr4xnSDxMaL' }));
     expect(speak.mock.calls.length).toBe(2);
     expect(out.files[0].bytes).toBe(3200);
+    // Each chunk is told what comes before and after it, so the read does not reset at the seam.
+    expect(speak.mock.calls[0]![1]).toMatchObject({ nextText: expect.stringContaining('sixty characters') });
+    expect(speak.mock.calls[1]![1]).toMatchObject({ previousText: expect.stringContaining('sixty characters') });
+    expect(speak.mock.calls[1]![1]).not.toHaveProperty('nextText');
     // The second chunk's words are shifted to where its audio starts in the joined file.
     const timed = JSON.parse(readFileSync(join(ws, 'voiceover', 'voiceover.words.json'), 'utf8')) as { words: Array<{ startMs: number }> };
     expect(timed.words.at(-1)!.startMs).toBeGreaterThan(100);
     for (const c of chunkScript(sentence.repeat(80))) expect(c.endsWith('.')).toBe(true);
+  });
+
+  it('makes several full takes with their own seeds, to pick the best read', async () => {
+    await fake.kernel.secrets.set('voice/elevenlabs', KEY);
+    const out = json(await provider.call(ctx, 'voiceover', { text: 'Zero of them came back.', path: 'vo/narration.mp3', takes: 3 }));
+    expect(out.files.map((f: { path: string }) => f.path)).toEqual([1, 2, 3].map((n) => join('vo', `narration.take${n}.mp3`)));
+    expect(new Set(speak.mock.calls.map((c) => (c[1] as { seed: number }).seed)).size).toBe(3);
+    expect(out.characters).toBe(69);
+    await expect(provider.call(ctx, 'voiceover', { lines: [{ id: 'a', text: 'Hi.' }], takes: 2 })).rejects.toThrow(/takes/);
+  });
+
+  it('generates sound effects and music beds into the workspace', async () => {
+    await fake.kernel.secrets.set('voice/elevenlabs', KEY);
+    expect(json(await provider.call(ctx, 'sound_effect', { text: 'soft UI click', durationSeconds: 0.5, path: 'sfx/click.mp3' }))).toMatchObject({ path: join('sfx', 'click.mp3'), bytes: 800 });
+    expect(sfx.mock.calls[0]![1]).toEqual({ text: 'soft UI click', loop: false, durationSeconds: 0.5 });
+    expect(json(await provider.call(ctx, 'music', { prompt: 'minimal pulse, 118 bpm', durationSeconds: 45, path: 'music/bed.mp3' }))).toMatchObject({ approxDurationMs: 1000 });
+    expect(music.mock.calls[0]![1]).toEqual({ prompt: 'minimal pulse, 118 bpm', lengthMs: 45_000, instrumental: true });
+    expect(readFileSync(join(ws, 'music', 'bed.mp3')).length).toBe(16_000);
+    await expect(provider.call(ctx, 'music', { prompt: 'x', durationSeconds: 45, path: '../bed.mp3' })).rejects.toThrow();
+    await expect(provider.call(ctx, 'sound_effect', { text: 'x', path: 'sfx/a.wav' })).rejects.toThrow(/mp3/);
   });
 
   it('refuses paths outside the workspace, both or neither of text and lines, and non-MP3 files', async () => {

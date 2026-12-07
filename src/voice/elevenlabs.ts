@@ -21,7 +21,17 @@ export interface SpeechRequest {
   voiceId: string;
   model: TtsModel;
   settings?: VoiceSettings;
+  /** Best-effort repeatable output; a different seed gives a different take. */
+  seed?: number;
+  /** The text spoken before and after this request, so a chunked narration keeps one flow (not on eleven_v3). */
+  previousText?: string;
+  nextText?: string;
 }
+
+/** A sound effect from a text description (0.5–30 s). */
+export interface SoundEffectRequest { text: string; durationSeconds?: number; loop?: boolean }
+/** A music track from a prompt (3–600 s). */
+export interface MusicRequest { prompt: string; lengthMs: number; instrumental: boolean }
 
 /** Speech with the time each character is spoken (seconds from the start of `audio`). */
 export interface TimedSpeech {
@@ -42,6 +52,8 @@ export interface ElevenLabsClient {
   speak(apiKey: string, req: SpeechRequest, signal?: AbortSignal): Promise<SpeechStream>;
   speakTimed(apiKey: string, req: SpeechRequest, signal?: AbortSignal): Promise<TimedSpeech>;
   transcribe(apiKey: string, audio: Buffer, opts: { model: SttModel; mime: string; signal?: AbortSignal }): Promise<TranscriptResult>;
+  soundEffect(apiKey: string, req: SoundEffectRequest, signal?: AbortSignal): Promise<Buffer>;
+  music(apiKey: string, req: MusicRequest, signal?: AbortSignal): Promise<Buffer>;
 }
 
 interface RawVoice {
@@ -64,6 +76,9 @@ async function failure(res: Response, what: string): Promise<ConductorError> {
   } catch {
     /* body was not JSON */
   }
+  if (res.status === 401 && /missing the permission/i.test(message)) {
+    return new ConductorError('unavailable', `ElevenLabs could not ${what}: ${message} The owner can enable that permission on the API key at elevenlabs.io (Developers → API keys).`);
+  }
   if (res.status === 401) return new ConductorError('unavailable', `ElevenLabs rejected the API key (${what}): ${message}`);
   if (res.status === 429) return new ConductorError('unavailable', `ElevenLabs rate limit or quota reached (${what}): ${message}`);
   if (res.status >= 400 && res.status < 500) return new ConductorError('validation', `ElevenLabs could not ${what}: ${message}`);
@@ -79,9 +94,36 @@ const extOf = (mime: string): string => {
   return 'webm';
 };
 
-const settingsBody = (s: VoiceSettings | undefined): Record<string, unknown> => (s ? {
-  voice_settings: { stability: s.stability, similarity_boost: s.similarityBoost, style: s.style, speed: s.speed, use_speaker_boost: s.speakerBoost },
-} : {});
+/** The voice_settings each model takes: v4 has no style, speed or speaker boost; v3 takes stability alone. */
+const settingsBody = (model: TtsModel, s: VoiceSettings | undefined): Record<string, unknown> => {
+  if (!s) return {};
+  if (model === 'eleven_v3') return { voice_settings: { stability: s.stability } };
+  if (model === 'eleven_v4') return { voice_settings: { stability: s.stability, similarity_boost: s.similarityBoost } };
+  return { voice_settings: { stability: s.stability, similarity_boost: s.similarityBoost, style: s.style, speed: s.speed, use_speaker_boost: s.speakerBoost } };
+};
+
+/** Request fields beyond the text: the take's seed and, where the model supports it, the text around a chunk. */
+const speechBody = (req: SpeechRequest): Record<string, unknown> => ({
+  text: req.text.slice(0, MAX_SPEECH_CHARS),
+  model_id: req.model,
+  ...settingsBody(req.model, req.settings),
+  ...(req.seed !== undefined ? { seed: req.seed } : {}),
+  ...(req.model !== 'eleven_v3' && req.previousText ? { previous_text: req.previousText.slice(-1000) } : {}),
+  ...(req.model !== 'eleven_v3' && req.nextText ? { next_text: req.nextText.slice(0, 1000) } : {}),
+});
+
+async function audioPost(fetchImpl: typeof fetch, apiKey: string, url: string, body: unknown, what: string, signal?: AbortSignal): Promise<Buffer> {
+  const res = await fetchImpl(url, {
+    method: 'POST',
+    headers: { 'xi-api-key': apiKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) throw await failure(res, what);
+  const audio = Buffer.from(await res.arrayBuffer());
+  if (audio.length === 0) throw new ConductorError('unavailable', `ElevenLabs returned no audio (${what})`);
+  return audio;
+}
 
 /** Thin REST client for the ElevenLabs endpoints Conductor uses. `fetchImpl` is injectable for tests. */
 export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fetch(i, init)): ElevenLabsClient {
@@ -105,7 +147,7 @@ export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fe
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
-        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model, ...settingsBody(req.settings) }),
+        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model, ...settingsBody(req.model, req.settings) }),
         ...(signal ? { signal } : {}),
       });
       if (!res.ok || !res.body) throw await failure(res, 'synthesize speech');
@@ -117,7 +159,7 @@ export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fe
       const res = await fetchImpl(url, {
         method: 'POST',
         headers: { 'xi-api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
-        body: JSON.stringify({ text: req.text.slice(0, MAX_SPEECH_CHARS), model_id: req.model, ...settingsBody(req.settings) }),
+        body: JSON.stringify(speechBody(req)),
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) throw await failure(res, 'synthesize speech');
@@ -144,6 +186,21 @@ export function createElevenLabsClient(fetchImpl: typeof fetch = (i, init) => fe
       if (!res.ok) throw await failure(res, 'transcribe audio');
       const j = (await res.json()) as { text?: string; language_code?: string | null };
       return { text: (j.text ?? '').trim(), languageCode: j.language_code ?? null };
+    },
+
+    soundEffect(apiKey, req, signal) {
+      const body = {
+        text: req.text,
+        model_id: 'eleven_text_to_sound_v3',
+        ...(req.durationSeconds !== undefined ? { duration_seconds: req.durationSeconds } : {}),
+        ...(req.loop ? { loop: true } : {}),
+      };
+      return audioPost(fetchImpl, apiKey, `${API}/v1/sound-generation?output_format=mp3_44100_128`, body, 'generate a sound effect', signal);
+    },
+
+    music(apiKey, req, signal) {
+      const body = { prompt: req.prompt, music_length_ms: req.lengthMs, model_id: 'music_v2_5', force_instrumental: req.instrumental };
+      return audioPost(fetchImpl, apiKey, `${API}/v1/music?output_format=mp3_44100_128`, body, 'generate music', signal);
     },
   };
 }

@@ -1,7 +1,10 @@
 import { specialist, type TemplateAgent } from './helpers.js';
 
 /** Bundled skills (src/assets/skills) every content creator is granted. */
-export const CONTENT_CREATOR_SKILLS = ['browser-video-capture', 'video-post-production', 'marketing-production-pipeline'] as const;
+export const CONTENT_CREATOR_SKILLS = ['browser-video-capture', 'video-post-production', 'ui-story-ads', 'marketing-production-pipeline'] as const;
+
+/** The house standard for product ads: the lead judges against it as the creator builds to it. */
+export const AD_STANDARD = 'ui-story-ads';
 
 /** The bundled skill every marketing role follows: direction → baseline → copy and script → production → approval. */
 export const PIPELINE = 'marketing-production-pipeline';
@@ -15,12 +18,12 @@ const PRODUCTION_RULES = [
   '- Motion graphics, kinetic captions, title and end cards, data and every ad scene: HyperFrames, through its own skills (hyperframes first, then hyperframes-registry, media-use, hyperframes-cli), which take precedence over anything else you know about motion design. Run its CLI with conductor-plugins__run (plugin "hyperframes"), never with npx or an install of your own. When HyperFrames is not among your plugins, ask your lead to have the owner attach it on the Plugins page; render_video is only a stopgap.',
   '- Captions and word timings: Whisper (skill: whisper-captions, plugin "whisper"). Reference videos: download and measure them with yt-dlp (skill: video-analysis, plugin "yt-dlp"), for analysis only.',
   '- The cuts: ffmpeg and ffprobe (skill: video-post-production) for MP4 conversion, trims, joins, the audio mix, loudness and thumbnails, but only if they are installed: check with `command -v ffmpeg` first. If not, do not install them or work around it; deliver what you have and list the steps that were skipped.',
-  '- Voiceover: voice the approved narration word for word in one take with conductor-voice voiceover, delivery "energetic" (3.5–4.5 words a second), then transcribe it with Whisper for the timings the captions and cues are built on. Only when that tool is available (an ElevenLabs key in Settings → Voice); otherwise ship kinetic captions and say there is no voiceover.',
+  '- Sound (skill: ui-story-ads, sound): voice the whole approved narration in one call with conductor-voice voiceover (eleven_v4, takes 3, a conversational voice auditioned on the hook), pick the take with Whisper, polish it, and lay a music bed (conductor-voice music) and effects on visible actions under the whole film; never stitch per-scene clips, never leave silences. Only when the voice tools are available (an ElevenLabs key in Settings → Voice); otherwise say what is missing.',
   '- Cuts and transitions: hard cuts by default; add a short transition (fade, dissolve, fade to black, slide) only where it helps, such as card to footage or a change of scene, using your judgement and the script\'s notes (skill: video-post-production).',
   '- Debug a page that looks wrong on camera with conductor-browser devtools (console, network, performance) before re-recording.',
   '',
-  '- Ad creative: build every ad in HyperFrames to "The ad standard" (skill: marketing-production-pipeline): an energetic narration, word-timed kinetic captions, and for each beat a purpose-built scene that rebuilds the product screen the line is about (real labels, real or labelled sample figures) and reacts on cue: rows pop in, numbers count, bars fill, the cursor clicks. Something new every 2–3 s; nothing ever still. Recordings and screenshots of the product are your reference, or footage inside a scene, never the whole picture. The marketing site is never the subject. Never show real customer or candidate data.',
-  '- Before handing in, measure the cut against the ad standard: words per second from the Whisper transcript, a 2 fps contact sheet with a change at least every 3 s (video-analysis measure script), captions on the spoken words, text readable at phone size. Fix what fails before you report.',
+  '- Ad creative: follow ui-story-ads step by step. Break down the owner\'s reference ad, capture the real screens, write STORYLINES.md and SPEC.md from its measured house look, and hand in 3–4 style frames beside the reference for your lead\'s review before animating. Then build the film: dense, real product screens and known outside apps with depth, acting out every line, big top captions that turn from grey to white as spoken with one accent word, near-black scenes broken by warm light ones, a change every 1–2 s. Never boxes, labels or grey bars standing in for a screen. The marketing site is never the subject. Never show real customer or candidate data.',
+  '- Before handing in, review it yourself against the reference (ui-story-ads, review): the side-by-side sheet at phone width, the banned list, then the numbers (words per second, no silences, loudness, every check warning fixed or justified). Fix every P0, write REVIEW.md, and say plainly what is still weak.',
   'Brand and format',
   '- Every card, caption and graphic uses the product\'s real brand: its colours, fonts, logo, light or dark mode and button style. Take them from the org\'s brand guide, or read them from the product\'s site with conductor-browser devtools panel "brand". Never invent a palette.',
   '- One video, one format: the title card, footage and end card of a piece share the same dimensions and aspect ratio. Record and render each platform format natively; never pad, letterbox, shrink or crop one format into another.',

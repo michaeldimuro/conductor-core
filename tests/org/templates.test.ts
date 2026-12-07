@@ -94,21 +94,24 @@ describe('org templates (core use case 1)', () => {
       const t = org.listTemplates().find((x) => x.id === id)!;
       const creator = t.departments.flatMap((d) => d.agents).find((a) => a.role === 'Content Creator');
       expect(creator, id).toBeDefined();
-      expect(creator!.skills).toEqual(['browser-video-capture', 'video-post-production', 'marketing-production-pipeline']);
+      expect(creator!.skills).toEqual(['browser-video-capture', 'video-post-production', 'ui-story-ads', 'marketing-production-pipeline']);
       expect(creator!.backstory).toContain('record_start');
       expect(creator!.backstory).toContain('conductor-plugins__run');
       expect(creator!.backstory).toMatch(/HyperFrames, through its own skills/);
+      expect(creator!.backstory).toMatch(/follow ui-story-ads step by step/);
+      expect(creator!.backstory).toMatch(/never stitch per-scene clips/);
       expect(creator!.backstory).toMatch(/only if they are installed/);
       expect(creator!.backstory!.length).toBeLessThanOrEqual(8000);
     }
     const acme = org.createFromTemplate('saas-startup', { name: 'Acme' }, OWNER);
     const rowan = org.listAgents(acme.id).find((a) => a.role === 'Content Creator')!;
-    expect(rowan.skills).toEqual(['browser-video-capture', 'video-post-production', 'marketing-production-pipeline']);
+    expect(rowan.skills).toEqual(['browser-video-capture', 'video-post-production', 'ui-story-ads', 'marketing-production-pipeline']);
     expect(rowan.backstory).toMatch(/do not write, reword or extend copy or scripts/);
     // The whole marketing team runs the same pipeline: lead → analyst → writer → creator.
     for (const role of ['Head of Marketing', 'Growth Analyst', 'Content Marketer']) {
       const a = org.listAgents(acme.id).find((x) => x.role === role)!;
-      expect(a.skills, role).toEqual(['marketing-production-pipeline']);
+      // The lead also holds the ad standard, to judge cuts against the reference.
+      expect(a.skills, role).toEqual(role === 'Head of Marketing' ? ['marketing-production-pipeline', 'ui-story-ads'] : ['marketing-production-pipeline']);
       expect(a.backstory, role).toContain('marketing-production-pipeline');
     }
   });

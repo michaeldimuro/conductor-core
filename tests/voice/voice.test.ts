@@ -22,6 +22,8 @@ function fakeClient(): ElevenLabsClient & { calls: { speak: unknown[]; transcrib
       return { contentType: 'audio/mpeg', body: new Blob([new Uint8Array([0x49, 0x44, 0x33, 1, 2, 3])]).stream() };
     }),
     speakTimed: vi.fn(async () => ({ audio: Buffer.alloc(0), characters: [], starts: [], ends: [] })),
+    soundEffect: vi.fn(async () => Buffer.alloc(0)),
+    music: vi.fn(async () => Buffer.alloc(0)),
     transcribe: vi.fn(async (key: string, audio: Buffer, opts) => {
       expect(key).toBe(KEY);
       calls.transcribe.push({ bytes: audio.length, ...opts });

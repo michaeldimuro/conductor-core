@@ -10,7 +10,8 @@ const TTS_LABELS: Record<VoiceStatus['ttsModel'], string> = {
   eleven_flash_v2_5: 'Flash v2.5: fastest, best for live conversation',
   eleven_turbo_v2_5: 'Turbo v2.5: fast, a little richer',
   eleven_multilingual_v2: 'Multilingual v2: most natural, slower',
-  eleven_v3: 'v3: most expressive, slowest',
+  eleven_v3: 'v3: expressive (previous generation)',
+  eleven_v4: 'v4: most natural and expressive, for voiceovers',
 };
 const STT_LABELS: Record<VoiceStatus['sttModel'], string> = { scribe_v2: 'Scribe v2 (recommended)', scribe_v1: 'Scribe v1' };
 

@@ -6,7 +6,7 @@ import type { MeetingActionItem, MeetingStatus } from '../db/schema/voice.js';
 
 export type { MeetingActionItem, MeetingStatus };
 
-export const TTS_MODELS = ['eleven_flash_v2_5', 'eleven_turbo_v2_5', 'eleven_multilingual_v2', 'eleven_v3'] as const;
+export const TTS_MODELS = ['eleven_flash_v2_5', 'eleven_turbo_v2_5', 'eleven_multilingual_v2', 'eleven_v3', 'eleven_v4'] as const;
 export type TtsModel = (typeof TTS_MODELS)[number];
 export const STT_MODELS = ['scribe_v1', 'scribe_v2'] as const;
 export type SttModel = (typeof STT_MODELS)[number];

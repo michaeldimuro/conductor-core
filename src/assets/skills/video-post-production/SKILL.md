@@ -58,14 +58,15 @@ Inside one HyperFrames composition, transitions are part of the composition (its
 
 The script comes from the writer (see `marketing-production-pipeline`); you voice it, you never write or change it.
 
-**Ads and social explainers (the default): one continuous narration.**
-1. Voice the whole narration in one call: `conductor-voice__voiceover { text: "<the accepted narration>", delivery: "energetic", voiceId, path: "vo/narration.mp3" }`. It reports `wordsPerSecond`; aim for 3.5–4.5. Pick the voice with `conductor-voice__list_voices` to match the requested style. ElevenLabs bills per character, so voice only the accepted script, and record the characters used in the manifest.
-2. Transcribe it with Whisper (`whisper-captions`) for the word timings the captions and every cue in the composition are built on.
-3. Put the narration in the HyperFrames composition as its audio track (skill `hyperframes`), so the render comes out with sound, or mux it under a silent render: `ffmpeg -i render.mp4 -i vo/narration.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest out.mp4`. Music, if any (licensed), sits about 18 dB under the voice: `-filter_complex "[2:a]volume=0.12[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]" -map 0:v -map "[a]"`.
-4. The kinetic captions are in the picture, so do not burn in a second set. Ship the SRT from `whisper-captions` for platforms that read one.
-5. Normalise the loudness (below).
+**Ads and social explainers (the default): one continuous narration, chosen from takes.** The full recipe is `ui-story-ads` `references/sound.md`; in short:
+1. Voice the whole accepted script in one call, `conductor-voice__voiceover { text, model: "eleven_v4", takes: 3, voiceId, path: "vo/narration.mp3" }`, from a performance copy with numbers spelled as spoken. Pick the voice by auditioning the hook line on two or three candidates. ElevenLabs bills per character for every take, so voice only the accepted script and record the characters used in the manifest.
+2. Transcribe every take with Whisper (`whisper-captions`). Keep the one that reads every word right with the most life in it, at 3.5–4.5 words a second. Its transcript is what the captions and every cue are timed on.
+3. Polish the take: `ffmpeg -i take.mp3 -af "highpass=f=80,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3500:t=q:w=1:g=2,deesser=i=0.4,acompressor=threshold=-18dB:ratio=3:attack=5:release=80:makeup=3" vo/narration.wav`.
+4. Put the narration, the music bed (`conductor-voice__music`, or the owner's track) and the effects in the HyperFrames composition, each as its own `<audio>`, so the render comes out mixed. Or mux and duck with ffmpeg: `ffmpeg -i render.mp4 -i vo/narration.wav -i music/bed.mp3 -filter_complex "[2:a]volume=-14dB[m];[m][1:a]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=300[duck];[duck][1:a]amix=inputs=2:normalize=0[a]" -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`.
+5. The kinetic captions are in the picture, so do not burn in a second set. Ship the SRT from `whisper-captions` for platforms that read one.
+6. Normalise the loudness (below), then check for gaps: `ffmpeg -i out.mp4 -af silencedetect=noise=-45dB:d=0.25 -f null -` lists none that are not deliberate.
 
-**Per-scene lines** (only for pieces cut from separate shots): `lines: [{ id: "scene-1", text: "…" }, …]` writes one MP3 and one words file per line; measure each with ffprobe, cut each scene to its line plus about 0.3 s, then place each line at its scene's start and mix:
+**Per-scene lines** (only for pieces cut from separate shots, never for an ad's narration: each file restarts its intonation, and the joins sound robotic): `lines: [{ id: "scene-1", text: "…" }, …]` writes one MP3 and one words file per line; measure each with ffprobe, cut each scene to its line plus about 0.3 s, then place each line at its scene's start and mix:
 `ffmpeg -i video.mp4 -i vo/scene-1.mp3 -i vo/scene-2.mp3 -filter_complex "[1:a]adelay=300:all=1[l1];[2:a]adelay=3300:all=1[l2];[l1][l2]amix=inputs=2:duration=longest:normalize=0,apad[vo]" -map 0:v -map "[vo]" -c:v copy -c:a aac -b:a 192k -shortest out.mp4`
 
 Without a `conductor-voice` tool (no ElevenLabs key in Settings → Voice), deliver the video with its kinetic captions and say that the voiceover was not produced.

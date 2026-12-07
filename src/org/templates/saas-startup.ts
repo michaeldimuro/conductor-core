@@ -1,5 +1,5 @@
 import type { OrgTemplate } from '../../contracts/org-work.js';
-import { contentCreator, PIPELINE } from './content-creator.js';
+import { AD_STANDARD, contentCreator, PIPELINE } from './content-creator.js';
 import { chief, lead, specialist } from './helpers.js';
 
 const CEO = 'Chief Executive Officer';
@@ -67,7 +67,7 @@ export const saasStartup: OrgTemplate = {
           backstory:
             'A product marketer who started in customer success, so every message starts from a real customer problem. Plans in campaigns with a measurable outcome and reviews copy for clarity before polish. '
             + 'Runs every piece of content through the marketing-production-pipeline skill: sets the direction, has Casey establish the evidence baseline, Jordan write the copy and the video script, and Rowan produce the media, then reviews the package and gets approval before anything is published.',
-        }, CEO), skills: [PIPELINE] },
+        }, CEO), skills: [PIPELINE, AD_STANDARD] },
         { ...specialist({
           name: 'Jordan',
           role: 'Content Marketer',
